@@ -1,0 +1,262 @@
+use std::{collections::HashMap, sync::LazyLock, time::Duration};
+
+use aes_gcm::{
+    Aes256Gcm, KeyInit, Nonce,
+    aead::{Aead, Payload},
+};
+use axum::{Json, extract::State, http::HeaderMap};
+use base64::{
+    Engine,
+    engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
+};
+use chrono::{DateTime, Utc};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use tokio::task::JoinSet;
+
+use crate::{
+    akses::{St, wajib_admin},
+    error::{AppError, Hasil, ok},
+    gudang::{Gudang, normal_order},
+    waktu::epoch,
+};
+
+const BASE: &str = "https://bizapi.ginee.com";
+pub const KUNCI_TOKEN: &str = "ginee:token";
+const SEGEL_AAD: &[u8] = b"sla-ritel:ginee-token";
+
+static HTTP: LazyLock<reqwest::Client> = LazyLock::new(|| reqwest::Client::builder().timeout(Duration::from_secs(20)).build().expect("klien http Ginee"));
+
+pub struct Item {
+    pub sku: String,
+    pub nama: String,
+    pub qty: f64,
+    pub rak: String,
+}
+
+pub struct InfoGinee {
+    pub konsumen: String,
+    pub masuk: Option<f64>,
+    pub selesai: Option<f64>,
+    pub tanggal: Option<i64>,
+    pub item: Vec<Item>,
+}
+
+fn kunci_segel(rahasia: &[u8]) -> Aes256Gcm {
+    let mut h = Sha256::new();
+    h.update(b"ginee-token:");
+    h.update(rahasia);
+    Aes256Gcm::new_from_slice(&h.finalize()).expect("kunci 32 byte")
+}
+
+pub fn segel(rahasia: &[u8], token: &str) -> String {
+    let nonce: [u8; 12] = rand::random();
+    let sandi = kunci_segel(rahasia)
+        .encrypt(&Nonce::from(nonce), Payload { msg: token.as_bytes(), aad: SEGEL_AAD })
+        .expect("enkripsi AES-GCM");
+    STANDARD.encode([nonce.as_slice(), &sandi].concat())
+}
+
+pub fn buka(rahasia: &[u8], segel: &str) -> Option<String> {
+    let mentah = STANDARD.decode(segel.trim()).ok()?;
+    if mentah.len() < 13 {
+        return None;
+    }
+    let (nonce, sandi) = mentah.split_at(12);
+    let nonce: [u8; 12] = nonce.try_into().ok()?;
+    let polos = kunci_segel(rahasia).decrypt(&Nonce::from(nonce), Payload { msg: sandi, aad: SEGEL_AAD }).ok()?;
+    String::from_utf8(polos).ok()
+}
+
+fn kedaluwarsa(token: &str) -> Option<i64> {
+    let isi = URL_SAFE_NO_PAD.decode(token.split('.').nth(1)?.trim_end_matches('=')).ok()?;
+    serde_json::from_slice::<Value>(&isi).ok()?["exp"].as_i64()
+}
+
+pub fn token_dari(g: &Gudang, sistem: &HashMap<String, (usize, String)>) -> Option<String> {
+    sistem.get(KUNCI_TOKEN).and_then(|(_, v)| buka(&g.cfg.session_secret, v))
+}
+
+async fn minta(token: &str, path: &str, badan: Value) -> Result<Value, String> {
+    let res = HTTP
+        .post(format!("{BASE}{path}"))
+        .header("accept-language", "id")
+        .bearer_auth(token)
+        .header(reqwest::header::COOKIE, format!("_iam_token={token}"))
+        .json(&badan)
+        .send()
+        .await
+        .map_err(|_| "Ginee tidak bisa dihubungi".to_string())?;
+    let status = res.status();
+    let isi: Value = res.json().await.map_err(|_| format!("Respons Ginee tidak terbaca (HTTP {status})"))?;
+    if isi["code"] != "SUCCESS" {
+        return Err(format!("Ginee menolak: {}", isi["message"].as_str().unwrap_or("token kedaluwarsa atau tidak valid")));
+    }
+    Ok(isi["data"].clone())
+}
+
+fn rentang_waktu() -> [String; 2] {
+    let akhir = Utc::now() + chrono::Duration::days(1);
+    let awal = akhir - chrono::Duration::days(31);
+    [awal.format("%Y-%m-%d 00:00:00").to_string(), akhir.format("%Y-%m-%d 23:59:59").to_string()]
+}
+
+pub fn pecahan_wib(detik: f64) -> f64 {
+    ((detik.floor() as i64 + 7 * 3600).rem_euclid(86400)) as f64 / 86400.0
+}
+
+pub fn serial_wib(detik: f64) -> i64 {
+    (detik.floor() as i64 + 7 * 3600).div_euclid(86400) + 25569
+}
+
+fn angka(v: &Value) -> Option<f64> {
+    v.as_f64().or_else(|| v.as_str()?.parse().ok()).filter(|n| *n > 0.0)
+}
+
+fn teks(v: &Value) -> String {
+    v.as_str().unwrap_or("").trim().to_string()
+}
+
+async fn riwayat(token: String, wms: String) -> (String, Vec<Value>) {
+    let data = minta(&token, "/ginee-wms/orderBill/queryOrderOperateLog", json!({ "wmsOrderNo": wms, "current": 1, "size": 50 })).await;
+    (wms, data.ok().and_then(|d| d["records"].as_array().cloned()).unwrap_or_default())
+}
+
+pub async fn cari(token: &str, orders: &[String]) -> Result<HashMap<String, InfoGinee>, String> {
+    if orders.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let badan = json!({
+        "warehouseIdList": [], "logisticNameList": [], "plateformTypeList": [], "shopIdList": [], "pickingUserIdList": [], "categoryIdList": [],
+        "screenTime": "order_time", "screenTimeValues": rentang_waktu(), "bizType": "channel_order_no", "bizNoList": orders.join("\n"),
+        "isSingleQry": orders.len() == 1, "current": 1, "size": (orders.len() * 2).clamp(20, 200), "sort": "asc", "sortTime": "order_time",
+        "outboundBillType": "1", "userTimeZone": "UTC0",
+    });
+    let data = minta(token, "/ginee-wms/outOutboundBill/list", badan).await?;
+    let rekaman: Vec<Value> = data["records"].as_array().or_else(|| data["content"].as_array()).cloned().unwrap_or_default();
+    let mut per_order: HashMap<String, Vec<Value>> = HashMap::new();
+    for r in rekaman.into_iter().filter(|r| r["outboundBillStatus"] != "cancel_ship") {
+        let order = normal_order(&teks(&r["channelOrderNo"]));
+        if orders.contains(&order) {
+            per_order.entry(order).or_default().push(r);
+        }
+    }
+
+    let mut tugas = JoinSet::new();
+    for daftar in per_order.values() {
+        let wms = teks(&daftar[0]["wmsOrderNo"]);
+        if !wms.is_empty() {
+            tugas.spawn(riwayat(token.to_string(), wms));
+        }
+    }
+    let mut log: HashMap<String, Vec<Value>> = HashMap::new();
+    while let Some(hasil) = tugas.join_next().await {
+        if let Ok((wms, rekaman)) = hasil {
+            log.insert(wms, rekaman);
+        }
+    }
+
+    Ok(per_order
+        .into_iter()
+        .map(|(order, daftar)| {
+            let r = &daftar[0];
+            let riwayat = log.get(&teks(&r["wmsOrderNo"])).map(Vec::as_slice).unwrap_or_default();
+            let cari_log = |awalan: &str| riwayat.iter().filter(|h| teks(&h["operationLog"]).starts_with(awalan)).min_by(|a, b| angka(&a["operatingTime"]).partial_cmp(&angka(&b["operatingTime"])).unwrap_or(std::cmp::Ordering::Equal));
+            let masuk = cari_log("Buat Pesanan").and_then(|h| angka(&h["operatingTime"])).or_else(|| angka(&r["createTime"]));
+            let selesai = riwayat.iter().find(|h| teks(&h["operationLog"]).contains("Pengepakan selesai")).and_then(|h| angka(&h["operatingTime"])).or_else(|| angka(&r["packageTime"]));
+            let item = daftar
+                .iter()
+                .flat_map(|r| r["detailList"].as_array().cloned().unwrap_or_default())
+                .map(|d| Item {
+                    sku: teks(&d["itemSku"]),
+                    nama: teks(&d["itemName"]),
+                    qty: angka(&d["requestNum"]).unwrap_or(0.0),
+                    rak: d["inventoryDTOList"].as_array().map(|a| a.iter().map(|i| teks(&i["shelfName"])).filter(|s| !s.is_empty()).collect::<Vec<_>>().join(", ")).unwrap_or_default(),
+                })
+                .filter(|i| !i.sku.is_empty())
+                .collect();
+            let info = InfoGinee {
+                konsumen: teks(&r["recipient"]),
+                masuk: masuk.map(pecahan_wib),
+                selesai: selesai.map(pecahan_wib),
+                tanggal: angka(&r["orderTime"]).map(serial_wib),
+                item,
+            };
+            (order, info)
+        })
+        .collect())
+}
+
+pub async fn cari_aman(g: &Gudang, sistem: &HashMap<String, (usize, String)>, orders: &[String]) -> (HashMap<String, InfoGinee>, Option<String>) {
+    let Some(token) = token_dari(g, sistem) else {
+        return (HashMap::new(), Some("Token Ginee belum diisi di Pengaturan".into()));
+    };
+    let hasil = tokio::time::timeout(std::time::Duration::from_secs(6), cari(&token, orders))
+        .await
+        .unwrap_or_else(|_| Err("Ginee tidak merespons dalam 6 detik".to_string()));
+    match hasil {
+        Ok(info) => (info, None),
+        Err(e) => {
+            tracing::warn!("lookup Ginee gagal: {e}");
+            (HashMap::new(), Some(e))
+        }
+    }
+}
+
+fn status_token(token: Option<&str>) -> Value {
+    let exp = token.and_then(kedaluwarsa);
+    json!({
+        "ada": token.is_some(),
+        "kedaluwarsa": exp.and_then(|e| DateTime::from_timestamp(e, 0)).map(|t| t.to_rfc3339()),
+        "berlaku": exp.is_some_and(|e| e > epoch()),
+    })
+}
+
+pub async fn status(State(g): St, headers: HeaderMap) -> Hasil<Json<Value>> {
+    wajib_admin(&g, &headers)?;
+    let sistem = g.sistem().await?;
+    ok(status_token(token_dari(&g, &sistem).as_deref()))
+}
+
+#[derive(Deserialize)]
+pub struct SimpanToken {
+    token: String,
+}
+
+pub async fn simpan(State(g): St, headers: HeaderMap, Json(isi): Json<SimpanToken>) -> Hasil<Json<Value>> {
+    wajib_admin(&g, &headers)?;
+    let token = isi.token.trim().trim_start_matches("Bearer ").trim();
+    if token.len() > 4096 || !token.bytes().all(|b| b.is_ascii_graphic()) {
+        return Err(AppError::salah("Token tidak valid"));
+    }
+    match kedaluwarsa(token) {
+        Some(exp) if exp > epoch() => {}
+        Some(_) => return Err(AppError::salah("Token sudah kedaluwarsa, ambil yang baru dari Ginee")),
+        None => return Err(AppError::salah("Format token tidak dikenal. Salin nilai cookie _iam_token dari ginee.com")),
+    }
+    minta(token, "/ginee-wms/orderBill/logisticName", json!({})).await.map_err(AppError::salah)?;
+    g.simpan_sistem(&[(KUNCI_TOKEN.into(), segel(&g.cfg.session_secret, token))]).await?;
+    g.catat("ADMIN", "GANTI_TOKEN_GINEE", "", "", "Token Ginee diperbarui").await;
+    ok(status_token(Some(token)))
+}
+
+#[cfg(test)]
+mod uji {
+    use super::*;
+
+    #[test]
+    fn segel_bolak_balik() {
+        let rahasia = b"rahasia-yang-cukup-panjang-untuk-uji-0123";
+        let s = segel(rahasia, "abc.def.ghi");
+        assert_eq!(buka(rahasia, &s).as_deref(), Some("abc.def.ghi"));
+        assert_eq!(buka(b"rahasia-lain-yang-juga-cukup-panjang-0000", &s), None);
+        assert_ne!(segel(rahasia, "abc.def.ghi"), s);
+    }
+
+    #[test]
+    fn waktu_ginee_ke_sheet() {
+        assert!((pecahan_wib(1796723107.679) - 60307.0 / 86400.0).abs() < 1e-9);
+        assert_eq!(serial_wib(1796723107.679), 46364);
+    }
+}

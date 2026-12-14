@@ -1,0 +1,572 @@
+use std::collections::{HashMap, HashSet};
+
+use axum::{
+    Json,
+    extract::{Path, State},
+    http::HeaderMap,
+};
+use chrono::NaiveDate;
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use crate::{
+    akses::{St, sesi_sprinter, wajib_admin, wajib_sprinter},
+    auth::{hash_pin, pin_acak},
+    dasbor::indeks_sku,
+    error::{AppError, Hasil, ok},
+    ginee::{InfoGinee, cari_aman},
+    gudang::{Gudang, MENUNGGU, SAMPAI_TOKO, SEBAGIAN, SELESAI, SuratJalan, TAB_SISTEM, TAB_SJ, TAB_SKU, TAB_SLA, TAB_SPRINTER, normal_order, order_valid, salin_format, sel},
+    sheets::rentang,
+    waktu::{baca_ymd, hari_ini, iso_utc, jam_sekarang, nama_hari, normal_jam, pecahan_hari, serial_tanggal, ymd},
+};
+
+const MAKS_ORDER: usize = 100;
+const KUNCI_SEQ: &str = "seq:sj";
+
+fn urutan_sj(sj: &str) -> Option<u64> {
+    let ekor = sj.strip_prefix("SJ-RTL-")?;
+    let (tanggal, nomor) = ekor.split_once('-')?;
+    (tanggal.len() == 6 && tanggal.bytes().all(|b| b.is_ascii_digit())).then_some(())?;
+    nomor.parse().ok()
+}
+
+pub fn nomor_sj(tanggal: NaiveDate, urutan: u64) -> String {
+    format!("SJ-RTL-{}-{urutan:03}", tanggal.format("%y%m%d"))
+}
+
+fn urutan_berikut(log: &[SuratJalan], sistem: &HashMap<String, (usize, String)>) -> u64 {
+    let dari_log = log.iter().filter_map(|s| urutan_sj(&s.sj)).max().unwrap_or(0);
+    let dari_sistem: u64 = sistem.get(KUNCI_SEQ).and_then(|(_, v)| v.parse().ok()).unwrap_or(0);
+    dari_log.max(dari_sistem) + 1
+}
+
+fn tulisan_ginee(baris: usize, ada: Option<&Vec<String>>, info: &InfoGinee) -> Vec<(String, Vec<Vec<Value>>)> {
+    let isian = [
+        ('D', 3, (!info.konsumen.is_empty()).then(|| json!(info.konsumen))),
+        ('G', 6, info.masuk.map(|v| json!(v))),
+        ('H', 7, info.selesai.map(|v| json!(v))),
+    ];
+    isian
+        .into_iter()
+        .filter(|(_, i, _)| ada.is_none_or(|b| sel(b, *i).is_empty()))
+        .filter_map(|(kolom, _, nilai)| Some((rentang(TAB_SLA, &format!("{kolom}{baris}")), vec![vec![nilai?]])))
+        .collect()
+}
+
+async fn order_di_sku(g: &Gudang) -> Hasil<(Vec<String>, HashSet<String>)> {
+    let (r_header, r_order) = (rentang(TAB_SKU, "A1:Z1"), rentang(TAB_SKU, "A2:A"));
+    let (header, kolom_a) = tokio::try_join!(g.sheets.get(&r_header), g.sheets.get(&r_order))?;
+    let header = header.into_iter().next().unwrap_or_default();
+    let kolom = match indeks_sku(&header)[0] {
+        Some(0) => kolom_a,
+        Some(k) if k < 26 => {
+            let huruf = (b'A' + k as u8) as char;
+            g.sheets.get(&rentang(TAB_SKU, &format!("{huruf}2:{huruf}"))).await?
+        }
+        _ => Vec::new(),
+    };
+    let ada = kolom.iter().map(|b| normal_order(sel(b, 0))).filter(|o| !o.is_empty()).collect();
+    Ok((header, ada))
+}
+
+fn baris_sku_ginee(header: &[String], ada: &HashSet<String>, info: &HashMap<String, InfoGinee>) -> Vec<Vec<Value>> {
+    let indeks = indeks_sku(header);
+    let lebar = header.len().max(6);
+    info.iter()
+        .filter(|(order, _)| !ada.contains(*order))
+        .flat_map(|(order, i)| {
+            i.item.iter().map(move |it| {
+                let mut isi = vec![json!(""); lebar];
+                let nilai = [nilai_order(order), json!(it.sku), json!(it.nama), json!(it.qty), json!(it.rak), i.tanggal.map_or(json!(""), |t| json!(t))];
+                for (kolom, v) in indeks.iter().zip(nilai) {
+                    if let Some(k) = kolom {
+                        isi[*k] = v;
+                    }
+                }
+                isi
+            })
+        })
+        .collect()
+}
+
+async fn lengkapi_ginee(g: &Gudang, orders: &[String], peta: &HashMap<String, usize>) -> Hasil<HashMap<String, InfoGinee>> {
+    let nomor: Vec<usize> = orders.iter().filter_map(|o| peta.get(o).copied()).collect();
+    let (Some(&awal), Some(&akhir)) = (nomor.iter().min(), nomor.iter().max()) else { return Ok(HashMap::new()) };
+    let (isi, (header_sku, ada_sku), sistem) = tokio::try_join!(
+        async { Ok::<_, AppError>(g.sheets.get(&rentang(TAB_SLA, &format!("A{awal}:H{akhir}"))).await?) },
+        order_di_sku(g),
+        g.sistem()
+    )?;
+    let kosong = Vec::new();
+    let baris: HashMap<&String, (usize, &Vec<String>)> = orders.iter().filter_map(|o| peta.get(o).map(|&n| (o, (n, isi.get(n - awal).unwrap_or(&kosong))))).collect();
+    let perlu: Vec<String> = orders
+        .iter()
+        .filter(|o| baris.get(o).is_some_and(|(_, b)| [3, 6, 7].iter().any(|&i| sel(b, i).is_empty())) || !ada_sku.contains(*o))
+        .cloned()
+        .collect();
+    if perlu.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let (info, galat) = cari_aman(g, &sistem, &perlu).await;
+    if let Some(e) = galat {
+        return Err(AppError::internal(e));
+    }
+    let tulisan: Vec<_> = info.iter().filter_map(|(o, i)| baris.get(o).map(|(n, b)| tulisan_ginee(*n, Some(b), i))).flatten().collect();
+    let sku_baru = baris_sku_ginee(&header_sku, &ada_sku, &info);
+    g.sheets.tulis_banyak(tulisan).await?;
+    if !sku_baru.is_empty() {
+        g.sheets.tambah(&rentang(TAB_SKU, "A:Z"), sku_baru).await?;
+    }
+    g.buang_sla().await;
+    g.buang_sku().await;
+    Ok(info)
+}
+
+#[derive(Deserialize)]
+pub struct OrderGinee {
+    orders: Vec<String>,
+}
+
+pub async fn ginee_order(State(g): St, headers: HeaderMap, Json(isi): Json<OrderGinee>) -> Hasil<Json<Value>> {
+    wajib_admin(&g, &headers)?;
+    let orders: Vec<String> = isi.orders.iter().map(|o| normal_order(o)).filter(|o| order_valid(o)).take(MAKS_ORDER).collect();
+    let peta = g.baris_order().await?;
+    let info = lengkapi_ginee(&g, &orders, &peta).await?;
+    let item: Vec<Value> = orders
+        .iter()
+        .map(|o| {
+            let inf = info.get(o);
+            json!({ "order": o, "konsumen": inf.map_or("", |i| i.konsumen.as_str()), "qty": inf.map_or(String::new(), |i| i.item.iter().map(|t| t.qty).sum::<f64>().to_string()) })
+        })
+        .collect();
+    let kurang: Vec<&String> = orders.iter().filter(|o| info.get(*o).is_none_or(|i| i.masuk.is_none() || i.selesai.is_none() || i.konsumen.is_empty())).collect();
+    ok(json!({ "item": item, "kurang": kurang }))
+}
+
+fn nilai_order(order: &str) -> Value {
+    match order.parse::<u64>() {
+        Ok(n) if order.len() <= 15 && !order.starts_with('0') => json!(n),
+        _ => json!(order),
+    }
+}
+
+pub async fn ringkas(State(g): St, headers: HeaderMap) -> Hasil<Json<Value>> {
+    wajib_admin(&g, &headers)?;
+    let (log, sprinter, sistem) = tokio::try_join!(g.surat_jalan(), g.sprinter(), g.sistem())?;
+    let urutan = urutan_berikut(&log, &sistem);
+    let menunggu: Vec<&SuratJalan> = log.iter().filter(|s| s.status == MENUNGGU || s.status == SEBAGIAN).take(50).collect();
+    let riwayat: Vec<&SuratJalan> = log.iter().take(150).collect();
+    let daftar: Vec<Value> = sprinter
+        .iter()
+        .map(|s| json!({ "nama": s.nama, "aktif": s.aktif, "hp": s.hp, "login": s.login, "pinBawaan": s.pin == "1234" }))
+        .collect();
+    ok(json!({
+        "menunggu": menunggu,
+        "riwayat": riwayat,
+        "sprinter": daftar,
+        "sjBerikut": nomor_sj(hari_ini(), urutan),
+        "urutan": urutan,
+        "sekarang": jam_sekarang(),
+        "hariIni": ymd(hari_ini()),
+    }))
+}
+
+#[derive(Deserialize)]
+pub struct KirimOrder {
+    tanggal: String,
+    sprinter: String,
+    orders: Vec<String>,
+    #[serde(default)]
+    picker: Vec<String>,
+}
+
+pub async fn kirim_order(State(g): St, headers: HeaderMap, Json(isi): Json<KirimOrder>) -> Hasil<Json<Value>> {
+    wajib_admin(&g, &headers)?;
+    let tanggal = baca_ymd(&isi.tanggal).ok_or_else(|| AppError::salah("Tanggal tidak valid"))?;
+    let sprinter = isi.sprinter.trim().to_uppercase();
+    if isi.picker.len() != isi.orders.len() {
+        return Err(AppError::salah("Picker wajib diisi untuk setiap order"));
+    }
+    let (orders, picker): (Vec<String>, Vec<String>) = isi
+        .orders
+        .iter()
+        .zip(&isi.picker)
+        .map(|(o, p)| (normal_order(o), p.split_whitespace().collect::<Vec<_>>().join(" ").to_uppercase()))
+        .filter(|(o, _)| !o.is_empty())
+        .unzip();
+    if picker.iter().any(|p| p.is_empty() || p.chars().count() > 60) {
+        return Err(AppError::salah("Picker wajib diisi untuk setiap order (maks 60 karakter)"));
+    }
+    if orders.is_empty() {
+        return Err(AppError::salah("Belum ada nomor pesanan"));
+    }
+    if orders.len() > MAKS_ORDER {
+        return Err(AppError::salah(format!("Maksimal {MAKS_ORDER} order per surat jalan")));
+    }
+    let salah: Vec<&String> = orders.iter().filter(|o| !order_valid(o)).collect();
+    if !salah.is_empty() {
+        return Err(AppError::salah(format!("Nomor pesanan tidak valid: {}", salah.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", "))));
+    }
+
+    let _kunci = g.kunci_tulis.lock().await;
+    let (daftar_sprinter, log, tabel, sistem, info) = tokio::try_join!(
+        g.sprinter(),
+        g.surat_jalan(),
+        async { Ok::<_, AppError>(g.sheets.get(&rentang(TAB_SLA, "A1:J")).await?) },
+        g.sistem(),
+        async { g.sheets.info_tab().await.map_err(AppError::from) },
+    )?;
+    if !daftar_sprinter.iter().any(|s| s.nama == sprinter && s.aktif) {
+        return Err(AppError::salah("Sprinter tidak terdaftar atau tidak aktif"));
+    }
+
+    let sj_order: HashMap<&str, &SuratJalan> = log.iter().flat_map(|s| s.orders.iter().map(move |o| (o.as_str(), s))).collect();
+    let di_sheet: HashMap<String, &Vec<String>> = tabel.iter().skip(1).map(|b| (normal_order(sel(b, 2)), b)).filter(|(o, _)| !o.is_empty()).collect();
+    let mut terlihat = HashSet::new();
+    let mut dobel = Vec::new();
+    for o in &orders {
+        if !terlihat.insert(o.as_str()) {
+            dobel.push(json!({ "order": o, "alasan": "Ganda di input ini" }));
+        } else if let Some(b) = di_sheet.get(o) {
+            let konteks = match sj_order.get(o.as_str()) {
+                Some(s) => json!({ "order": o, "alasan": "Sudah tercatat", "sj": s.sj, "tanggal": s.tanggal, "sprinter": s.sprinter }),
+                None => json!({ "order": o, "alasan": "Sudah ada di data sla", "tanggal": sel(b, 0), "sprinter": sel(b, 9) }),
+            };
+            dobel.push(konteks);
+        }
+    }
+    if !dobel.is_empty() {
+        return ok(json!({ "duplikat": dobel }));
+    }
+
+    let urutan = urutan_berikut(&log, &sistem);
+    let sj = nomor_sj(tanggal, urutan);
+    let keluar = jam_sekarang();
+    let hari = nama_hari(tanggal);
+    let serial = serial_tanggal(tanggal);
+    let pecahan = pecahan_hari(&keluar);
+    let dibuat = iso_utc();
+
+    let terakhir = tabel.iter().rposition(|b| !sel(b, 0).is_empty() || !sel(b, 2).is_empty()).map_or(1, |i| i + 1);
+    let mulai = terakhir + 1;
+    let akhir = terakhir + orders.len();
+    let baris_sj_baru = log.iter().map(|s| s.baris).max().unwrap_or(1) + 1;
+    let (sheet_id, _) = tokio::try_join!(g.pastikan_baris(&info, TAB_SLA, akhir), g.pastikan_baris(&info, TAB_SJ, baris_sj_baru))?;
+    let mut tulisan = vec![
+        (rentang(TAB_SLA, &format!("A{mulai}:C{akhir}")), orders.iter().map(|o| vec![json!(serial), json!(hari), nilai_order(o)]).collect()),
+        (rentang(TAB_SLA, &format!("I{mulai}:J{akhir}")), orders.iter().map(|_| vec![json!(pecahan), json!(sprinter)]).collect()),
+        (rentang(TAB_SLA, &format!("L{mulai}:L{akhir}")), picker.iter().map(|p| vec![json!(p)]).collect()),
+        (rentang(TAB_SLA, &format!("U{mulai}:U{akhir}")), orders.iter().map(|_| vec![json!(sj)]).collect()),
+    ];
+    let seq_baru = match sistem.get(KUNCI_SEQ) {
+        Some((baris, _)) => {
+            tulisan.push((rentang(TAB_SISTEM, &format!("B{baris}")), vec![vec![json!(urutan.to_string())]]));
+            None
+        }
+        None => Some(vec![vec![json!(KUNCI_SEQ), json!(urutan.to_string())]]),
+    };
+    let daftar_order = orders.join(",");
+    tulisan.push((
+        rentang(TAB_SJ, &format!("A{baris_sj_baru}:J{baris_sj_baru}")),
+        vec![vec![json!(sj), json!(ymd(tanggal)), json!(keluar), json!(sprinter), json!(daftar_order), json!(orders.len()), json!(MENUNGGU), json!(""), json!(""), json!(dibuat)]],
+    ));
+    let rentang_sistem = rentang(TAB_SISTEM, "A:B");
+    let detail_log = format!("Batch {} order · keluar {keluar}", orders.len());
+    let (simpan_hasil, format_hasil, seq_hasil, ()) = tokio::join!(
+        g.sheets.tulis_banyak(tulisan),
+        async {
+            if terakhir >= 2 { g.sheets.struktur(vec![salin_format(sheet_id, terakhir, mulai, akhir, 21)]).await } else { Ok(()) }
+        },
+        async {
+            match seq_baru {
+                Some(baris) => g.sheets.tambah(&rentang_sistem, baris).await,
+                None => Ok(()),
+            }
+        },
+        g.catat("ADMIN", "INPUT_ORDER", &sj, &daftar_order, &detail_log),
+    );
+    simpan_hasil?;
+    g.buang_sla().await;
+    g.buang_sku().await;
+    if let Err(e) = format_hasil {
+        tracing::warn!("gagal menyalin format: {e}");
+    }
+    seq_hasil?;
+
+    let surat = SuratJalan {
+        baris: 0,
+        sj: sj.clone(),
+        tanggal: ymd(tanggal),
+        keluar: keluar.clone(),
+        sprinter,
+        orders: orders.clone(),
+        jumlah: orders.len(),
+        status: MENUNGGU.into(),
+        tiba: String::new(),
+        kembali: String::new(),
+        dibuat,
+    };
+    let item: Vec<Value> = orders.iter().map(|o| json!({ "order": o, "konsumen": "", "qty": "" })).collect();
+    ok(json!({ "sj": sj, "keluar": keluar, "jumlah": orders.len(), "surat": surat, "item": item }))
+}
+
+pub async fn daftar_picker(State(g): St, headers: HeaderMap) -> Hasil<Json<Value>> {
+    wajib_admin(&g, &headers)?;
+    let tabel = g.sla().await?;
+    let mut hitung: HashMap<String, usize> = HashMap::new();
+    for b in tabel.iter().skip(1).rev().take(3000) {
+        let nama = sel(b, 11).to_uppercase();
+        if !nama.is_empty() && nama != "-" {
+            *hitung.entry(nama).or_default() += 1;
+        }
+    }
+    let mut nama: Vec<(String, usize)> = hitung.into_iter().collect();
+    nama.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    ok(json!(nama.into_iter().map(|(n, _)| n).collect::<Vec<_>>()))
+}
+
+pub async fn detail_sj(State(g): St, headers: HeaderMap, Path(sj): Path<String>) -> Hasil<Json<Value>> {
+    wajib_admin(&g, &headers)?;
+    let (log, tabel) = tokio::try_join!(g.surat_jalan(), g.sla())?;
+    let surat = log.into_iter().find(|s| s.sj == sj.trim()).ok_or_else(|| AppError::tidak_ada("Surat jalan tidak ditemukan"))?;
+    let peta: HashMap<String, &Vec<String>> = tabel.iter().skip(1).map(|b| (normal_order(sel(b, 2)), b)).collect();
+    let item: Vec<Value> = surat
+        .orders
+        .iter()
+        .map(|o| {
+            let b = peta.get(o);
+            json!({ "order": o, "konsumen": b.map(|b| sel(b, 3)).unwrap_or(""), "qty": b.map(|b| sel(b, 4)).unwrap_or("") })
+        })
+        .collect();
+    ok(json!({ "surat": surat, "item": item }))
+}
+
+#[derive(Deserialize)]
+pub struct EditOrder {
+    sj: String,
+    orders: Vec<String>,
+}
+
+fn selisih_edit(lama: &[String], baru: &[String]) -> Result<(Vec<String>, Vec<String>), String> {
+    if baru.is_empty() {
+        return Err("Minimal 1 nomor pesanan".into());
+    }
+    if baru.len() > MAKS_ORDER {
+        return Err(format!("Maksimal {MAKS_ORDER} order per surat jalan"));
+    }
+    if let Some(o) = baru.iter().find(|o| !order_valid(o)) {
+        return Err(format!("Nomor pesanan tidak valid: {o}"));
+    }
+    let mut terlihat = HashSet::new();
+    if let Some(o) = baru.iter().find(|o| !terlihat.insert(o.as_str())) {
+        return Err(format!("Nomor pesanan ganda: {o}"));
+    }
+    let hapus = lama.iter().filter(|o| !baru.contains(o)).cloned().collect();
+    let tambah = baru.iter().filter(|o| !lama.contains(o)).cloned().collect();
+    Ok((hapus, tambah))
+}
+
+pub async fn edit_order(State(g): St, headers: HeaderMap, Json(isi): Json<EditOrder>) -> Hasil<Json<Value>> {
+    wajib_admin(&g, &headers)?;
+    let baru: Vec<String> = isi.orders.iter().map(|o| normal_order(o)).filter(|o| !o.is_empty()).collect();
+    let _kunci = g.kunci_tulis.lock().await;
+    let (log, tabel, info) = tokio::try_join!(
+        g.surat_jalan(),
+        async { Ok::<_, AppError>(g.sheets.get(&rentang(TAB_SLA, "A1:L")).await?) },
+        async { g.sheets.info_tab().await.map_err(AppError::from) },
+    )?;
+    let s = log.iter().find(|s| s.sj == isi.sj.trim()).ok_or_else(|| AppError::tidak_ada("Surat jalan tidak ditemukan"))?;
+    let (hapus, tambah) = selisih_edit(&s.orders, &baru).map_err(AppError::salah)?;
+    if hapus.is_empty() && tambah.is_empty() {
+        return ok(json!({ "ditambah": 0, "dihapus": 0 }));
+    }
+    let peta: HashMap<String, usize> = tabel.iter().enumerate().skip(1).map(|(i, b)| (normal_order(sel(b, 2)), i + 1)).filter(|(o, _)| !o.is_empty()).collect();
+    if let Some(o) = tambah.iter().find(|o| peta.contains_key(*o)) {
+        return Err(AppError::salah(format!("Nomor pesanan {o} sudah tercatat di data")));
+    }
+    let tanggal = baca_ymd(&s.tanggal).ok_or_else(|| AppError::internal(format!("tanggal {} tidak valid", s.sj)))?;
+    let picker = s.orders.iter().filter_map(|o| peta.get(o)).map(|&n| sel(&tabel[n - 1], 11).trim()).find(|p| !p.is_empty()).unwrap_or("-").to_string();
+    let mut baris_hapus: Vec<usize> = hapus.iter().filter_map(|o| peta.get(o).copied()).collect();
+    baris_hapus.sort_unstable_by(|a, b| b.cmp(a));
+
+    let terakhir = tabel.iter().rposition(|b| !sel(b, 0).is_empty() || !sel(b, 2).is_empty()).map_or(1, |i| i + 1);
+    let (mulai, akhir) = (terakhir + 1, terakhir + tambah.len());
+    let sheet_id = g.pastikan_baris(&info, TAB_SLA, akhir).await?;
+    let mut tulis = Vec::new();
+    if !tambah.is_empty() {
+        let n = tambah.len();
+        let kolom = |isi: Value| vec![vec![isi]; n];
+        tulis.push((rentang(TAB_SLA, &format!("A{mulai}:C{akhir}")), tambah.iter().map(|o| vec![json!(serial_tanggal(tanggal)), json!(nama_hari(tanggal)), nilai_order(o)]).collect()));
+        tulis.push((rentang(TAB_SLA, &format!("I{mulai}:J{akhir}")), vec![vec![json!(pecahan_hari(&s.keluar)), json!(s.sprinter)]; n]));
+        tulis.push((rentang(TAB_SLA, &format!("L{mulai}:L{akhir}")), kolom(json!(picker))));
+        tulis.push((rentang(TAB_SLA, &format!("U{mulai}:U{akhir}")), kolom(json!(s.sj))));
+        if !s.tiba.is_empty() {
+            tulis.push((rentang(TAB_SLA, &format!("K{mulai}:K{akhir}")), kolom(json!(pecahan_hari(&s.tiba)))));
+        }
+        if !s.kembali.is_empty() {
+            tulis.push((rentang(TAB_SLA, &format!("S{mulai}:S{akhir}")), kolom(json!(pecahan_hari(&s.kembali)))));
+        }
+    }
+    let daftar = baru.join(",");
+    tulis.push((rentang(TAB_SJ, &format!("E{0}:F{0}", s.baris)), vec![vec![json!(daftar), json!(baru.len())]]));
+    g.sheets.tulis_banyak(tulis).await?;
+
+    let mut struktur = Vec::new();
+    if !tambah.is_empty() && terakhir >= 2 {
+        struktur.push(salin_format(sheet_id, terakhir, mulai, akhir, 21));
+    }
+    struktur.extend(baris_hapus.iter().map(|&b| json!({ "deleteDimension": { "range": { "sheetId": sheet_id, "dimension": "ROWS", "startIndex": b - 1, "endIndex": b } } })));
+    if !struktur.is_empty() {
+        g.sheets.struktur(struktur).await?;
+    }
+    g.buang_sla().await;
+    let detail = format!("tambah: {} · hapus: {}", if tambah.is_empty() { "-".into() } else { tambah.join(",") }, if hapus.is_empty() { "-".into() } else { hapus.join(",") });
+    g.catat("ADMIN", "EDIT_ORDER", &s.sj, &daftar, &detail).await;
+    if s.status == SELESAI && !tambah.is_empty() {
+        let hasil = async { lengkapi_ginee(&g, &tambah, &g.baris_order().await?).await };
+        if let Err(e) = hasil.await {
+            tracing::warn!("gagal melengkapi data Ginee setelah edit {}: {}", s.sj, e.pesan);
+        }
+    }
+    ok(json!({ "ditambah": tambah.len(), "dihapus": hapus.len() }))
+}
+
+#[derive(Deserialize)]
+pub struct UbahSprinter {
+    nama: String,
+    aktif: Option<bool>,
+}
+
+pub async fn set_aktif(State(g): St, headers: HeaderMap, Json(isi): Json<UbahSprinter>) -> Hasil<Json<Value>> {
+    wajib_admin(&g, &headers)?;
+    let aktif = isi.aktif.ok_or_else(|| AppError::salah("Status aktif wajib diisi"))?;
+    let nama = isi.nama.trim().to_uppercase();
+    let s = g.sprinter().await?.into_iter().find(|s| s.nama == nama).ok_or_else(|| AppError::tidak_ada("Sprinter tidak ditemukan"))?;
+    g.sheets.tulis_banyak(vec![(rentang(TAB_SPRINTER, &format!("C{}", s.baris)), vec![vec![json!(if aktif { "Ya" } else { "Tidak" })]])]).await?;
+    g.catat("ADMIN", "SET_AKTIF_SPRINTER", "", "", &format!("{nama} -> {}", if aktif { "Ya" } else { "Tidak" })).await;
+    ok(true)
+}
+
+pub async fn reset_pin(State(g): St, headers: HeaderMap, Json(isi): Json<UbahSprinter>) -> Hasil<Json<Value>> {
+    wajib_admin(&g, &headers)?;
+    let nama = isi.nama.trim().to_uppercase();
+    let s = g.sprinter().await?.into_iter().find(|s| s.nama == nama).ok_or_else(|| AppError::tidak_ada("Sprinter tidak ditemukan"))?;
+    let pin = pin_acak();
+    let simpan = if g.cfg.pin_hash { hash_pin(&g.cfg.pin_pepper, &nama, &pin) } else { pin.clone() };
+    g.sheets.tulis_banyak(vec![(rentang(TAB_SPRINTER, &format!("B{}", s.baris)), vec![vec![json!(simpan)]])]).await?;
+    g.simpan_sistem(&[(format!("gagal:sp:{nama}"), "0".into()), (format!("kunci:sp:{nama}"), "0".into())]).await?;
+    g.catat("ADMIN", "RESET_PIN_SPRINTER", "", "", &nama).await;
+    ok(json!({ "nama": nama, "pin": pin }))
+}
+
+pub async fn tugas(State(g): St, headers: HeaderMap) -> Hasil<Json<Value>> {
+    let nama = wajib_sprinter(&g, &headers).await?;
+    let log = g.surat_jalan().await?;
+    let mut tugas: Vec<Value> = log
+        .iter()
+        .filter(|s| s.sprinter == nama && s.status != SELESAI)
+        .map(|s| {
+            json!({
+                "sj": s.sj, "tanggal": s.tanggal, "keluar": s.keluar, "orders": s.orders, "jumlah": s.jumlah,
+                "status": if s.status == SAMPAI_TOKO { "arrived" } else { "waiting" }, "tiba": s.tiba, "dibuat": s.dibuat,
+            })
+        })
+        .collect();
+    tugas.reverse();
+    ok(json!({ "nama": nama, "tugas": tugas, "sekarang": jam_sekarang() }))
+}
+
+#[derive(Deserialize)]
+pub struct AksiSj {
+    sj: String,
+    jam: Option<String>,
+}
+
+async fn sj_milik(g: &Gudang, nama: &str, sj: &str) -> Hasil<SuratJalan> {
+    g.surat_jalan()
+        .await?
+        .into_iter()
+        .find(|s| s.sj == sj.trim() && s.sprinter == nama)
+        .ok_or_else(|| AppError::tidak_ada("Surat jalan tidak ditemukan untuk akun ini"))
+}
+
+fn kolom_order(peta: &HashMap<String, usize>, orders: &[String], kolom: char, pecahan: f64) -> Vec<(String, Vec<Vec<Value>>)> {
+    orders.iter().filter_map(|o| peta.get(o)).map(|baris| (rentang(TAB_SLA, &format!("{kolom}{baris}")), vec![vec![json!(pecahan)]])).collect()
+}
+
+pub async fn sampai_toko(State(g): St, headers: HeaderMap, Json(isi): Json<AksiSj>) -> Hasil<Json<Value>> {
+    let nama = sesi_sprinter(&g, &headers)?;
+    let _kunci = g.kunci_tulis.lock().await;
+    let (_, s, peta) = tokio::try_join!(g.sprinter_aktif(&nama), sj_milik(&g, &nama, &isi.sj), g.baris_order())?;
+    if !s.tiba.is_empty() || s.status == SAMPAI_TOKO || s.status == SELESAI {
+        return ok(json!({ "sudah": true, "jam": s.tiba }));
+    }
+    let jam = jam_sekarang();
+    let mut tulis = kolom_order(&peta, &s.orders, 'K', pecahan_hari(&jam));
+    let ditulis = tulis.len();
+    tulis.push((rentang(TAB_SJ, &format!("G{0}:H{0}", s.baris)), vec![vec![json!(SAMPAI_TOKO), json!(jam)]]));
+    g.sheets.tulis_banyak(tulis).await?;
+    g.buang_sla().await;
+    g.catat(&nama, "SAMPAI_TOKO", &s.sj, &s.orders.join(","), &format!("{ditulis} order · jam {jam}")).await;
+    ok(json!({ "sudah": false, "jam": jam }))
+}
+
+pub async fn sampai_gudang(State(g): St, headers: HeaderMap, Json(isi): Json<AksiSj>) -> Hasil<Json<Value>> {
+    let nama = sesi_sprinter(&g, &headers)?;
+    let jam = isi.jam.as_deref().and_then(normal_jam).ok_or_else(|| AppError::salah("Format jam harus HH:MM atau HH:MM:SS"))?;
+    let _kunci = g.kunci_tulis.lock().await;
+    let (_, s, peta) = tokio::try_join!(g.sprinter_aktif(&nama), sj_milik(&g, &nama, &isi.sj), g.baris_order())?;
+    if s.status == SELESAI {
+        return ok(json!({ "sudah": true, "jam": s.kembali }));
+    }
+    if s.tiba.is_empty() {
+        return Err(AppError::salah("Tandai Sampai Toko dulu sebelum Sampai Gudang"));
+    }
+    let mut tulis = kolom_order(&peta, &s.orders, 'S', pecahan_hari(&jam));
+    let ditulis = tulis.len();
+    tulis.push((rentang(TAB_SJ, &format!("G{0}", s.baris)), vec![vec![json!(SELESAI)]]));
+    tulis.push((rentang(TAB_SJ, &format!("I{0}", s.baris)), vec![vec![json!(jam)]]));
+    let simpan = async {
+        g.sheets.tulis_banyak(tulis).await?;
+        g.buang_sla().await;
+        g.catat(&nama, "SAMPAI_GUDANG", &s.sj, &s.orders.join(","), &format!("{ditulis} order · jam {jam}")).await;
+        Ok::<_, AppError>(())
+    };
+    let (tersimpan, ginee) = tokio::join!(simpan, lengkapi_ginee(&g, &s.orders, &peta));
+    tersimpan?;
+    if let Err(e) = ginee {
+        tracing::warn!("gagal melengkapi data Ginee untuk {}: {}", s.sj, e.pesan);
+    }
+    ok(json!({ "sudah": false, "jam": jam }))
+}
+
+#[cfg(test)]
+mod uji {
+    use super::*;
+
+    #[test]
+    fn edit_order_tambah_hapus() {
+        let lama = vec!["111".to_string(), "222".to_string()];
+        let (hapus, tambah) = selisih_edit(&lama, &["111".into(), "333".into(), "444".into()]).unwrap();
+        assert_eq!((hapus, tambah), (vec!["222".to_string()], vec!["333".to_string(), "444".to_string()]));
+        assert_eq!(selisih_edit(&lama, &["222".into()]).unwrap(), (vec!["111".to_string()], vec![]));
+        assert!(selisih_edit(&lama, &[]).is_err());
+        assert!(selisih_edit(&lama, &["111".into(), "111".into()]).is_err());
+        assert!(selisih_edit(&lama, &["ab".into()]).is_err());
+    }
+
+    #[test]
+    fn nomor_sj_dan_urutan() {
+        let t = NaiveDate::from_ymd_opt(2026, 12, 10).unwrap();
+        assert_eq!(nomor_sj(t, 1), "SJ-RTL-261210-001");
+        assert_eq!(urutan_sj("SJ-RTL-261210-042"), Some(42));
+        assert_eq!(urutan_sj("SJ-RTL-26121-042"), None);
+    }
+
+    #[test]
+    fn order_ke_nilai_sheet() {
+        assert_eq!(nilai_order("260801123"), json!(260801123u64));
+        assert_eq!(nilai_order("0123"), json!("0123"));
+        assert_eq!(nilai_order("1234567890123456"), json!("1234567890123456"));
+    }
+}

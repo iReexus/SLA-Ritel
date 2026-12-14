@@ -1,0 +1,13 @@
+/target
+.env
+.env.*
+!.env.example
+web/node_modules
+web/dist
+.vercel
+*.json.key
+service-account*.json
+
+.vercel
+.env*
+web/.impeccable
