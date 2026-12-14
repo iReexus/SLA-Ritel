@@ -33,7 +33,7 @@ export default function Ringkasan() {
           <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
             <Kpi label="Total Order" nilai={fmtAngka(k.total)} />
             <Kpi label={`Tepat Waktu (≤ ${batas} mnt)`} nilai={fmtAngka(k.tepat)} nada="baik" catatan={k.total ? `${fmtPersen(k.persen)} dari total SLA` : "-"} />
-            <Kpi label="Lewat SLA" nilai={fmtAngka(k.lewat)} nada={k.lewat ? "buruk" : "netral"} catatan={k.total ? `${fmtPersen(100 - k.persen)} dari total SLA` : "-"} />
+            <Kpi label="Lewat Tepat Waktu" nilai={fmtAngka(k.lewat)} nada={k.lewat ? "buruk" : "netral"} catatan={k.total ? `${fmtPersen(100 - k.persen)} dari total SLA` : "-"} />
             <Kpi label="Rata-rata Waktu Total" nilai={fmtMenit(k.rata)} catatan={<>median: {fmtMenit(k.median)} | <b className="text-teks">P80: {fmtMenit(k.p80)}</b></>} />
             <Kpi label={`Target Tepat Waktu (≥ ${target}%)`} nilai={k.total ? fmtPersen(k.persen) : "-"} nada={capai ? "baik" : "buruk"} catatan={k.total ? <span className={capai ? "text-ok-teks" : "text-merek-teks"}>{capai ? "Target Tercapai" : "Belum Terpenuhi"}</span> : undefined} />
           </div>
@@ -43,7 +43,7 @@ export default function Ringkasan() {
               <div className="flex-1 overflow-x-auto">
                 <table className="h-full w-full text-sm">
                   <thead className="text-left text-xs uppercase tracking-wide text-redup">
-                    <tr><th className="py-2 pr-3">Tipe Order</th><th className="py-2 pr-3 text-right">Jumlah Order</th><th className="py-2 pr-3 text-right">Total Produk (Qty)</th><th className="py-2 pr-3 text-right">Tepat Waktu</th><th className="py-2 text-right">Lewat SLA</th></tr>
+                    <tr><th className="py-2 pr-3">Tipe Order</th><th className="py-2 pr-3 text-right">Jumlah Order</th><th className="py-2 pr-3 text-right">Total Produk (Qty)</th><th className="py-2 pr-3 text-right">Tepat Waktu</th><th className="py-2 text-right">Lewat Tepat Waktu</th></tr>
                   </thead>
                   <tbody>
                     {tipe.map((t) => (
@@ -71,11 +71,11 @@ export default function Ringkasan() {
               </div>
             </Panel>
             {k.lewat > 0 && (
-              <Panel judul="Rincian Keterlambatan (Lewat SLA)" keterangan='Tips: Klik angka merah di kolom "Jumlah Order" untuk melihat rincian ordernya di tabel bawah.'>
+              <Panel judul="Rincian Keterlambatan (Lewat Tepat Waktu)" keterangan='Tips: Klik angka merah di kolom "Jumlah Order" untuk melihat rincian ordernya di tabel bawah.'>
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm">
                     <thead className="text-left text-xs uppercase tracking-wide text-redup">
-                      <tr><th className="py-2 pr-3">Rentang Waktu</th><th className="py-2 pr-3">Jumlah Order</th><th className="py-2 pr-3">Rincian Tipe Order</th><th className="py-2 text-right">% dari Total Lewat SLA</th></tr>
+                      <tr><th className="py-2 pr-3">Rentang Waktu</th><th className="py-2 pr-3">Jumlah Order</th><th className="py-2 pr-3">Rincian Tipe Order</th><th className="py-2 text-right">% dari Total Lewat Tepat Waktu</th></tr>
                     </thead>
                     <tbody>
                       {bin.map((b) => {

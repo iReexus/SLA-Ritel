@@ -79,13 +79,14 @@ export default function Laporan() {
                   <p className="mb-2 text-sm font-semibold">Kinerja Utama</p>
                   <div className="grid grid-cols-3 rounded-xl border border-garis py-3">
                     {[
-                      { l: "Total Order", v: fmtAngka(k.total), w: "" },
-                      { l: "Tepat Waktu", v: fmtAngka(k.tepat), w: "text-ok-teks" },
-                      { l: "Lewat SLA", v: fmtAngka(k.lewat), w: "text-merek-teks" }
+                      { l: "Total Order", v: fmtAngka(k.total), w: "", n: "" },
+                      { l: "Tepat Waktu", v: fmtAngka(k.tepat), w: "text-ok-teks", n: `≤ ${batas} menit` },
+                      { l: "Lewat Tepat Waktu", v: fmtAngka(k.lewat), w: "text-merek-teks", n: "" }
                     ].map((x, i) => (
                       <div key={x.l} className={`px-5 ${i ? "border-l border-garis" : ""}`}>
                         <p className="text-xs text-redup">{x.l}</p>
                         <p className={`font-mono text-2xl font-semibold ${x.w}`}>{x.v}</p>
+                        {x.n && <p className="mt-0.5 text-xs text-redup">{x.n}</p>}
                       </div>
                     ))}
                   </div>
@@ -113,7 +114,7 @@ export default function Laporan() {
                   <div className="overflow-hidden rounded-xl border border-garis">
                     <table className="w-full text-sm">
                       <thead className="text-xs text-redup">
-                        <tr className="border-b border-garis"><th className="px-3 py-2 text-left">Tipe Order</th><th className="px-3 py-2 text-center">Total Order</th><th className="px-3 py-2 text-center">Total Produk (Qty)</th><th className="px-3 py-2 text-center">Tepat Waktu</th><th className="px-3 py-2 text-center">Lewat SLA</th></tr>
+                        <tr className="border-b border-garis"><th className="px-3 py-2 text-left">Tipe Order</th><th className="px-3 py-2 text-center">Total Order</th><th className="px-3 py-2 text-center">Total Produk (Qty)</th><th className="px-3 py-2 text-center">Tepat Waktu</th><th className="px-3 py-2 text-center">Lewat Tepat Waktu</th></tr>
                       </thead>
                       <tbody>
                         {tipe.map((t) => (

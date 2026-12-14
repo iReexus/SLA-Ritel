@@ -60,7 +60,7 @@ export default function Perbandingan() {
   const baris: { label: string; a: number | null; b: number | null; fmt: (n: number | null) => string; arah: "naik" | "turun" | "netral"; satuan: "persen" | "menit" | "angka" }[] = [
     { label: "Total order", a: ka.total, b: kb.total, fmt: (n) => fmtAngka(n ?? 0), arah: "netral", satuan: "angka" },
     { label: "% tepat waktu", a: ka.persen, b: kb.persen, fmt: (n) => fmtPersen(n ?? 0), arah: "naik", satuan: "persen" },
-    { label: "Lewat SLA", a: ka.lewat, b: kb.lewat, fmt: (n) => fmtAngka(n ?? 0), arah: "turun", satuan: "angka" },
+    { label: "Lewat Tepat Waktu", a: ka.lewat, b: kb.lewat, fmt: (n) => fmtAngka(n ?? 0), arah: "turun", satuan: "angka" },
     { label: "Rata-rata total", a: ka.rata, b: kb.rata, fmt: fmtMenit, arah: "turun", satuan: "menit" },
     { label: "Median", a: ka.median, b: kb.median, fmt: fmtMenit, arah: "turun", satuan: "menit" },
     { label: "P80", a: ka.p80, b: kb.p80, fmt: fmtMenit, arah: "turun", satuan: "menit" },
