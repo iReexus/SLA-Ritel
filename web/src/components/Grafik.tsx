@@ -205,7 +205,7 @@ export function GrafikBanding({ data, height = 300, satuan }: { data: { x: strin
 
 function Geser({ children, lebar = 560 }: { children: ReactNode; lebar?: number }) {
   return (
-    <div className="w-0 min-w-full overflow-x-auto" data-lenis-prevent>
+    <div className="w-0 min-w-full overflow-x-auto">
       <div style={{ minWidth: lebar }}>{children}</div>
     </div>
   );
