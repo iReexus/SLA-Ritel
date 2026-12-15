@@ -32,8 +32,8 @@ export default function Ringkasan() {
         <>
           <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
             <Kpi label="Total Order" nilai={fmtAngka(k.total)} />
-            <Kpi label={`Tepat Waktu (≤ ${batas} mnt)`} nilai={fmtAngka(k.tepat)} nada="baik" catatan={k.total ? `${fmtPersen(k.persen)} dari total SLA` : "-"} />
-            <Kpi label="Lewat Tepat Waktu" nilai={fmtAngka(k.lewat)} nada={k.lewat ? "buruk" : "netral"} catatan={k.total ? `${fmtPersen(100 - k.persen)} dari total SLA` : "-"} />
+            <Kpi label={`Tepat Waktu (maks ${batas} mnt)`} nilai={fmtAngka(k.tepat)} nada="baik" catatan={k.total ? `${fmtPersen(k.persen)} dari total SLA` : "-"} />
+            <Kpi label={`Lewat Tepat Waktu (> ${batas} mnt)`} nilai={fmtAngka(k.lewat)} nada={k.lewat ? "buruk" : "netral"} catatan={k.total ? `${fmtPersen(100 - k.persen)} dari total SLA` : "-"} />
             <Kpi label="Rata-rata Waktu Total" nilai={fmtMenit(k.rata)} catatan={<>median: {fmtMenit(k.median)} | <b className="text-teks">P80: {fmtMenit(k.p80)}</b></>} />
             <Kpi label={`Target Tepat Waktu (≥ ${target}%)`} nilai={k.total ? fmtPersen(k.persen) : "-"} nada={capai ? "baik" : "buruk"} catatan={k.total ? <span className={capai ? "text-ok-teks" : "text-merek-teks"}>{capai ? "Target Tercapai" : "Belum Terpenuhi"}</span> : undefined} />
           </div>
