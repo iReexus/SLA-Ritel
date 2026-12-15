@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { GrafikPersen, GrafikTahap, WARNA_TAHAP } from "../components/Grafik";
 import { IsianAmbang, Kpi, Panel, Status, useAmbang } from "../components/Bagian";
 import { PilihPeriode } from "../components/Periode";
@@ -12,6 +12,11 @@ export default function Ringkasan() {
   const ambang = useAmbang();
   const { batas, target } = ambang;
   const [binAktif, setBinAktif] = useState<{ bawah: number; atas: number; label: string } | null>(null);
+  const tabelRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (binAktif) tabelRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [binAktif]);
 
   const k = useMemo(() => ringkas(data, batas), [data, batas]);
   const tipe = useMemo(() => perTipe(data, batas).sort((a, b) => a.tipe.localeCompare(b.tipe)), [data, batas]);
@@ -104,7 +109,7 @@ export default function Ringkasan() {
 
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
             <Panel judul="% Tepat Waktu & Volume Order per Jam Masuk WMS" keterangan="Hover batang/garis untuk melihat detail performa">
-              <GrafikPersen data={jam} />
+              <GrafikPersen data={jam} height={390} />
             </Panel>
             <Panel judul="Rata-rata Durasi per Tahap, per Jam" keterangan="Proses order · Tunggu sprinter · Antar ke toko (menit)">
               <div className="flex flex-col gap-3">
@@ -129,7 +134,9 @@ export default function Ringkasan() {
           <Panel judul="Tren Tepat Waktu per Hari" keterangan="Mengikuti filter di atas · geser horizontal bila hari banyak">
             <GrafikPersen data={hari} volume={false} />
           </Panel>
-          <TabelOrder data={data} semua={rekaman} batas={batas} saringTelat={binAktif} />
+          <div ref={tabelRef} className="scroll-mt-32">
+            <TabelOrder data={data} semua={rekaman} batas={batas} saringTelat={binAktif} />
+          </div>
         </>
       )}
     </div>
