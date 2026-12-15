@@ -35,24 +35,33 @@ export function GrafikPersen({ data, height = 300, volume = true }: { data: Titi
     axis: { x: { title: false, labelAutoRotate: false }, y: { title: false, labelFormatter: (v: number) => `${v}%` } },
     tooltip: { items: [{ channel: "y", name: "Tepat waktu", valueFormatter: persen }] }
   };
+  const batasDalam = volume ? 6 : 12;
   const angkaBatang = {
     type: "text",
-    data: data.map((d) => ({ ...d, dasar: d.persen >= 12 ? (volume ? 3 : d.persen - 6) : d.persen + 1 })),
+    data: data.map((d) => ({ ...d, dasar: d.persen >= batasDalam ? d.persen - (volume ? (d.persen >= 20 ? 12 : d.persen >= 12 ? 8 : 4) : 6) : d.persen + 1 })),
     yField: "dasar",
     scale: { y: { domainMin: 0, domainMax: 100 } },
     axis: { y: false },
     tooltip: false,
-    style: { text: (d: TitikPersen) => (d.volume ? `${Math.round(d.persen)}%` : ""), fontSize: 11, fontWeight: 700, fill: (d: TitikPersen) => (d.persen >= 12 ? "#ffffff" : "#0a0a0a"), textAlign: "center", textBaseline: "bottom" }
+    style: {
+      text: (d: TitikPersen) => (d.volume ? `${Math.round(d.persen)}%` : ""),
+      fontSize: volume ? 10 : 11,
+      fontWeight: 700,
+      fill: (d: TitikPersen) => (d.persen >= batasDalam ? "#ffffff" : "#0a0a0a"),
+      textAlign: "center",
+      textBaseline: "bottom"
+    }
   };
   const puncak = Math.max(1, ...data.map((d) => d.volume));
-  const skalaVolume = { y: { domainMin: -puncak * 0.75, domainMax: puncak * 1.15, nice: false } };
+  const skalaVolume = { y: { domainMin: 0, domainMax: puncak * 1.15, nice: false } };
+  const jumlah = data.length;
   const garis = [
     {
       type: "line",
       yField: "volume",
       style: { stroke: WARNA_GARIS, lineWidth: 2.5 },
       scale: skalaVolume,
-      axis: { y: { position: "right", title: false, grid: false, labelFormatter: (v: number) => (v < 0 ? "" : Math.round(v).toLocaleString("id-ID")) } },
+      axis: { y: { position: "right", title: false, grid: false, labelFormatter: (v: number) => Math.round(v).toLocaleString("id-ID") } },
       tooltip: { items: [{ channel: "y", name: "Order", valueFormatter: (v: number) => v.toLocaleString("id-ID") }] }
     },
     {
@@ -71,19 +80,19 @@ export function GrafikPersen({ data, height = 300, volume = true }: { data: Titi
       tooltip: false,
       style: {
         text: (d: TitikPersen) => (d.volume ? d.volume.toLocaleString("id-ID") : ""),
-        fontSize: 11,
+        fontSize: 10,
         fontWeight: 700,
         fill: WARNA_GARIS,
-        textAlign: "center",
-        textBaseline: "bottom",
-        dy: -9,
+        textAlign: (_: TitikPersen, i: number) => (i === jumlah - 1 ? "end" : "start"),
+        textBaseline: "middle",
+        dx: (_: TitikPersen, i: number) => (i === jumlah - 1 ? -8 : 8),
         background: true,
         backgroundFill: "#ffffff",
         backgroundOpacity: 1,
         backgroundFillOpacity: 1,
         backgroundStroke: "#b9c9df",
         backgroundRadius: 4,
-        backgroundPadding: [2, 5]
+        backgroundPadding: [1, 4]
       }
     }
   ];
