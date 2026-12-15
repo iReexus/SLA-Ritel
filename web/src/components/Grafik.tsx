@@ -37,7 +37,7 @@ export function GrafikPersen({ data, height = 300, volume = true }: { data: Titi
   };
   const angkaBatang = {
     type: "text",
-    data: data.map((d) => ({ ...d, dasar: d.persen >= 12 ? 3 : d.persen + 1 })),
+    data: data.map((d) => ({ ...d, dasar: d.persen >= 12 ? (volume ? 3 : d.persen - 6) : d.persen + 1 })),
     yField: "dasar",
     scale: { y: { domainMin: 0, domainMax: 100 } },
     axis: { y: false },
