@@ -80,8 +80,8 @@ export default function Laporan() {
                   <div className="grid grid-cols-3 rounded-xl border border-garis py-3">
                     {[
                       { l: "Total Order", v: fmtAngka(k.total), w: "", n: "" },
-                      { l: "Tepat Waktu", v: fmtAngka(k.tepat), w: "text-ok-teks", n: `≤ ${batas} menit` },
-                      { l: "Lewat Tepat Waktu", v: fmtAngka(k.lewat), w: "text-merek-teks", n: "" }
+                      { l: "Tepat Waktu", v: fmtAngka(k.tepat), w: "text-ok-teks", n: `maks ${batas} menit` },
+                      { l: "Lewat Tepat Waktu", v: fmtAngka(k.lewat), w: "text-merek-teks", n: `> ${batas} menit` }
                     ].map((x, i) => (
                       <div key={x.l} className={`px-5 ${i ? "border-l border-garis" : ""}`}>
                         <p className="text-xs text-redup">{x.l}</p>
