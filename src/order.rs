@@ -476,6 +476,23 @@ pub async fn tugas(State(g): St, headers: HeaderMap) -> Hasil<Json<Value>> {
     ok(json!({ "nama": nama, "tugas": tugas, "sekarang": jam_sekarang() }))
 }
 
+pub async fn riwayat(State(g): St, headers: HeaderMap) -> Hasil<Json<Value>> {
+    let nama = wajib_sprinter(&g, &headers).await?;
+    let riwayat: Vec<Value> = g
+        .surat_jalan()
+        .await?
+        .iter()
+        .filter(|s| s.sprinter == nama && s.status == SELESAI)
+        .map(|s| {
+            json!({
+                "sj": s.sj, "tanggal": s.tanggal, "keluar": s.keluar, "jumlah": s.jumlah,
+                "tiba": s.tiba, "kembali": s.kembali,
+            })
+        })
+        .collect();
+    ok(json!({ "nama": nama, "riwayat": riwayat }))
+}
+
 #[derive(Deserialize)]
 pub struct AksiSj {
     sj: String,

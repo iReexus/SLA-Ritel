@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { PilihPeriode } from "../components/Periode";
 import { Muncul, Tombol } from "../components/ui";
 import { api, GalatApi } from "../lib/api";
-import { labelTanggal } from "../lib/sla";
+import { periodeBawaan, saringan, type InfoBulan, type Periode } from "../lib/data";
+import { fmtAngka, labelTanggal } from "../lib/sla";
 
 interface Tugas {
   sj: string;
@@ -18,10 +20,33 @@ interface DataTugas {
   tugas: Tugas[];
 }
 
+interface RiwayatSj {
+  sj: string;
+  tanggal: string;
+  keluar: string;
+  jumlah: number;
+  tiba: string;
+  kembali: string;
+}
+
+interface DataRiwayat {
+  nama: string;
+  riwayat: RiwayatSj[];
+}
+
+type Layar = "tugas" | "riwayat";
+
+const TAB: { nilai: Layar; label: string }[] = [
+  { nilai: "tugas", label: "Tugas" },
+  { nilai: "riwayat", label: "Riwayat" }
+];
+
 function jamLokal(geserMenit = 0): string {
   const d = new Date(Date.now() - geserMenit * 60000);
   return d.toLocaleTimeString("en-GB", { hour12: false, timeZone: "Asia/Jakarta" });
 }
+
+const jamPendek = (jam: string) => (jam ? jam.slice(0, 5) : "-");
 
 function Ikon({ d, className = "size-5" }: { d: string; className?: string }) {
   return (
@@ -144,12 +169,37 @@ function KartuTugas({ t, sibuk, onSampai, onKembali }: { t: Tugas; sibuk: boolea
   );
 }
 
+function KartuRiwayat({ r }: { r: RiwayatSj }) {
+  return (
+    <article className="rounded-2xl border border-garis bg-white shadow-sm">
+      <div className="p-4">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="truncate font-mono text-lg font-bold">{r.sj}</p>
+            <p className="mt-0.5 text-sm text-redup">{r.jumlah} order</p>
+          </div>
+          <span className="flex-none rounded-full bg-ok-muda px-3 py-1 text-xs font-bold text-ok-teks">Selesai</span>
+        </div>
+        <div className="mt-3 grid grid-cols-3 divide-x divide-garis rounded-xl bg-latar py-2 text-center">
+          <div><p className="text-[11px] text-redup">Keluar</p><p className="font-mono text-sm font-semibold">{jamPendek(r.keluar)}</p></div>
+          <div><p className="text-[11px] text-redup">Sampai toko</p><p className="font-mono text-sm font-semibold">{jamPendek(r.tiba)}</p></div>
+          <div><p className="text-[11px] text-redup">Kembali</p><p className="font-mono text-sm font-semibold">{jamPendek(r.kembali)}</p></div>
+        </div>
+      </div>
+    </article>
+  );
+}
+
 export default function Sprinter() {
   const [data, setData] = useState<DataTugas | null>(null);
   const [tamu, setTamu] = useState(false);
   const [galat, setGalat] = useState("");
   const [sibuk, setSibuk] = useState("");
   const [diperbarui, setDiperbarui] = useState("");
+  const [layar, setLayar] = useState<Layar>("tugas");
+  const [riwayat, setRiwayat] = useState<RiwayatSj[] | null>(null);
+  const [galatRiwayat, setGalatRiwayat] = useState("");
+  const [periode, setPeriode] = useState<Periode | null>(null);
 
   const muat = useCallback(() => {
     api
@@ -176,6 +226,54 @@ export default function Sprinter() {
       document.removeEventListener("visibilitychange", lihat);
     };
   }, [muat]);
+
+  const muatRiwayat = useCallback(() => {
+    setGalatRiwayat("");
+    api
+      .ambil<DataRiwayat>("/api/sprinter/riwayat")
+      .then((d) => {
+        setRiwayat(d.riwayat);
+        setGalatRiwayat("");
+        setDiperbarui(jamLokal().slice(0, 5));
+      })
+      .catch((e: unknown) => {
+        if (e instanceof GalatApi && e.status === 401) setTamu(true);
+        else setGalatRiwayat(e instanceof Error ? e.message : "Gagal memuat riwayat");
+      });
+  }, []);
+
+  useEffect(() => {
+    if (layar === "riwayat") muatRiwayat();
+  }, [layar, muatRiwayat]);
+
+  const daftar = useMemo<InfoBulan[]>(() => {
+    const peta = new Map<string, number>();
+    for (const r of riwayat ?? []) {
+      const bulan = r.tanggal.slice(0, 7);
+      if (!/^\d{4}-\d{2}$/.test(bulan)) continue;
+      peta.set(bulan, (peta.get(bulan) ?? 0) + r.jumlah);
+    }
+    return [...peta.entries()]
+      .sort((a, b) => b[0].localeCompare(a[0]))
+      .map(([bulan, jumlah]) => ({ bulan, jumlah }));
+  }, [riwayat]);
+
+  useEffect(() => {
+    if (!periode && daftar.length) setPeriode(periodeBawaan(daftar[0].bulan));
+  }, [periode, daftar]);
+
+  const cocok = useMemo(() => (periode ? saringan(periode) : () => false), [periode]);
+  const tersaring = useMemo(() => (riwayat ?? []).filter((r) => cocok(r.tanggal)), [riwayat, cocok]);
+  const totalSelesai = useMemo(() => tersaring.reduce((n, r) => n + r.jumlah, 0), [tersaring]);
+  const grupTanggal = useMemo(() => {
+    const peta = new Map<string, RiwayatSj[]>();
+    for (const r of tersaring) {
+      const isi = peta.get(r.tanggal);
+      if (isi) isi.push(r);
+      else peta.set(r.tanggal, [r]);
+    }
+    return [...peta.entries()].sort((a, b) => b[0].localeCompare(a[0]));
+  }, [tersaring]);
 
   const sampai = async (t: Tugas) => {
     setSibuk(t.sj);
@@ -205,6 +303,14 @@ export default function Sprinter() {
     await api.kirimJson("/api/sprinter/keluar", {}).catch(() => null);
     setData(null);
     setTamu(true);
+    setLayar("tugas");
+    setRiwayat(null);
+    setPeriode(null);
+  };
+
+  const segarkan = () => {
+    if (layar === "riwayat") muatRiwayat();
+    else muat();
   };
 
   if (tamu) return <Masuk onMasuk={muat} />;
@@ -225,32 +331,94 @@ export default function Sprinter() {
               <p className="text-xs text-white/60">Sprinter Ritel</p>
               <p className="truncate text-lg font-bold">{data?.nama ?? "Memuat..."}</p>
             </div>
-            <button type="button" onClick={muat} aria-label="Segarkan tugas" className="grid size-11 cursor-pointer place-items-center rounded-full bg-white/10 hover:bg-white/20"><Ikon d={IKON.segar} /></button>
+            <button type="button" onClick={segarkan} aria-label={layar === "riwayat" ? "Segarkan riwayat" : "Segarkan tugas"} className="grid size-11 cursor-pointer place-items-center rounded-full bg-white/10 hover:bg-white/20"><Ikon d={IKON.segar} /></button>
             <button type="button" onClick={keluar} aria-label="Keluar" className="grid size-11 cursor-pointer place-items-center rounded-full bg-white/10 hover:bg-white/20"><Ikon d={IKON.keluar} /></button>
           </div>
           <p className="mt-4 text-xs text-white/60">{diperbarui ? `Diperbarui ${diperbarui} WIB · otomatis tiap 1 menit` : "Memuat tugas..."}</p>
+          <div role="tablist" aria-label="Halaman sprinter" className="mt-4 grid grid-cols-2 gap-1 rounded-xl bg-white/10 p-1">
+            {TAB.map((t) => (
+              <button key={t.nilai} type="button" role="tab" aria-selected={layar === t.nilai} onClick={() => setLayar(t.nilai)} className={`min-h-10 cursor-pointer rounded-lg text-sm font-semibold transition-colors duration-150 ${layar === t.nilai ? "bg-white text-teks shadow-sm" : "text-white/70 hover:bg-white/10 hover:text-white"}`}>{t.label}</button>
+            ))}
+          </div>
         </div>
       </header>
       <main className="mx-auto -mt-12 flex max-w-md flex-col gap-3 px-4 pb-[max(2rem,env(safe-area-inset-bottom))]">
-        <section className="grid grid-cols-3 divide-x divide-garis rounded-2xl border border-garis bg-white py-3 text-center shadow-sm" aria-label="Ringkasan tugas">
-          <div><p className="font-mono text-2xl font-bold text-merek-teks">{diJalan}</p><p className="text-xs text-redup">Di jalan</p></div>
-          <div><p className="font-mono text-2xl font-bold text-ok-teks">{diToko}</p><p className="text-xs text-redup">Di toko</p></div>
-          <div><p className="font-mono text-2xl font-bold">{totalOrder}</p><p className="text-xs text-redup">Total order</p></div>
-        </section>
-        {galat && <p role="alert" className="rounded-xl border border-[#f1b8b4] bg-bahaya-muda px-4 py-3 text-sm font-medium text-bahaya-teks">{galat}</p>}
-        {!data && !galat && <p className="py-8 text-center text-redup">Memuat tugas...</p>}
-        {data && tugas.length === 0 && (
-          <div className="rounded-2xl border border-dashed border-garis-tebal bg-white px-6 py-12 text-center">
-            <span className="mx-auto grid size-12 place-items-center rounded-full bg-latar text-redup"><Ikon d={IKON.paket} /></span>
-            <p className="mt-3 text-lg font-semibold">Tidak ada tugas aktif</p>
-            <p className="text-sm text-redup">Surat jalan baru akan muncul di sini.</p>
-          </div>
+        {layar === "riwayat" ? (
+          <>
+            {!riwayat && !galatRiwayat && (
+              <section className="rounded-2xl border border-garis bg-white p-6 text-center text-redup shadow-sm">Memuat riwayat...</section>
+            )}
+            {galatRiwayat && (
+              <section className="rounded-2xl border border-garis bg-white p-4 shadow-sm">
+                <p role="alert" className="rounded-xl border border-[#f1b8b4] bg-bahaya-muda px-4 py-3 text-sm font-medium text-bahaya-teks">{galatRiwayat}</p>
+              </section>
+            )}
+            {riwayat && daftar.length === 0 && (
+              <div className="rounded-2xl border border-dashed border-garis-tebal bg-white px-6 py-12 text-center">
+                <span className="mx-auto grid size-12 place-items-center rounded-full bg-latar text-redup"><Ikon d={IKON.paket} /></span>
+                <p className="mt-3 text-lg font-semibold">Belum ada riwayat</p>
+                <p className="text-sm text-redup">Pengiriman yang selesai akan muncul di sini.</p>
+              </div>
+            )}
+            {periode && (
+              <section className="rounded-2xl border border-garis bg-white p-4 shadow-sm" aria-label="Pilih periode riwayat">
+                <PilihPeriode periode={periode} onUbah={setPeriode} daftar={daftar} />
+              </section>
+            )}
+            {periode && (
+              <section className="rounded-2xl border border-garis bg-white p-4 shadow-sm" aria-label="Ringkasan riwayat">
+                <div className="flex items-end justify-between gap-3">
+                  <div>
+                    <p className="font-mono text-3xl font-bold">{fmtAngka(totalSelesai)}</p>
+                    <p className="text-sm text-redup">order selesai</p>
+                  </div>
+                  <div className="text-right">
+                    <p className="font-mono text-2xl font-bold">{tersaring.length}</p>
+                    <p className="text-sm text-redup">surat jalan</p>
+                  </div>
+                </div>
+              </section>
+            )}
+            {periode && tersaring.length === 0 && (
+              <div className="rounded-2xl border border-dashed border-garis-tebal bg-white px-6 py-10 text-center">
+                <p className="text-lg font-semibold">Tidak ada pengiriman</p>
+                <p className="text-sm text-redup">Belum ada pengiriman selesai pada periode ini.</p>
+              </div>
+            )}
+            {grupTanggal.map(([tanggal, isi], i) => (
+              <section key={tanggal} className="flex flex-col gap-2">
+                <p className="px-1 text-sm font-semibold text-redup">{labelTanggal(tanggal, true)}</p>
+                {isi.map((r, j) => (
+                  <Muncul key={r.sj} jeda={(i + j) * 0.04}>
+                    <KartuRiwayat r={r} />
+                  </Muncul>
+                ))}
+              </section>
+            ))}
+          </>
+        ) : (
+          <>
+            <section className="grid grid-cols-3 divide-x divide-garis rounded-2xl border border-garis bg-white py-3 text-center shadow-sm" aria-label="Ringkasan tugas">
+              <div><p className="font-mono text-2xl font-bold text-merek-teks">{diJalan}</p><p className="text-xs text-redup">Di jalan</p></div>
+              <div><p className="font-mono text-2xl font-bold text-ok-teks">{diToko}</p><p className="text-xs text-redup">Di toko</p></div>
+              <div><p className="font-mono text-2xl font-bold">{totalOrder}</p><p className="text-xs text-redup">Total order</p></div>
+            </section>
+            {galat && <p role="alert" className="rounded-xl border border-[#f1b8b4] bg-bahaya-muda px-4 py-3 text-sm font-medium text-bahaya-teks">{galat}</p>}
+            {!data && !galat && <p className="py-8 text-center text-redup">Memuat tugas...</p>}
+            {data && tugas.length === 0 && (
+              <div className="rounded-2xl border border-dashed border-garis-tebal bg-white px-6 py-12 text-center">
+                <span className="mx-auto grid size-12 place-items-center rounded-full bg-latar text-redup"><Ikon d={IKON.paket} /></span>
+                <p className="mt-3 text-lg font-semibold">Tidak ada tugas aktif</p>
+                <p className="text-sm text-redup">Surat jalan baru akan muncul di sini.</p>
+              </div>
+            )}
+            {tugas.map((t, i) => (
+              <Muncul key={t.sj} jeda={i * 0.05}>
+                <KartuTugas t={t} sibuk={sibuk === t.sj} onSampai={() => sampai(t)} onKembali={() => sampaiGudang(t)} />
+              </Muncul>
+            ))}
+          </>
         )}
-        {tugas.map((t, i) => (
-          <Muncul key={t.sj} jeda={i * 0.05}>
-            <KartuTugas t={t} sibuk={sibuk === t.sj} onSampai={() => sampai(t)} onKembali={() => sampaiGudang(t)} />
-          </Muncul>
-        ))}
       </main>
     </div>
   );

@@ -45,6 +45,7 @@ pub fn router() -> Result<Router, String> {
         .route("/api/sprinter/masuk", post(akses::masuk_sprinter))
         .route("/api/sprinter/keluar", post(akses::keluar_sprinter))
         .route("/api/sprinter/tugas", get(order::tugas))
+        .route("/api/sprinter/riwayat", get(order::riwayat))
         .route("/api/sprinter/sampai", post(order::sampai_toko))
         .route("/api/sprinter/kembali", post(order::sampai_gudang))
         .fallback(|| async { AppError::tidak_ada("Endpoint tidak ada") })
