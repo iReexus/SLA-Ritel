@@ -112,7 +112,7 @@ export function TabelOrder({ data, semua, batas, saringTelat, judul }: { data: R
       `sla-ritel-${new Date().toISOString().slice(0, 10)}.csv`,
       keCsv(
         ["Tanggal", "No Pesanan", "Konsumen", "Qty", "Tipe", "Picker", "Sprinter", "Jam Keluar", "Jam Sampai", "Proses", "Tunggu", "Antar", "Total", "Status", "No SJ"],
-        tampil.map((r) => [r.tanggal, r.order, r.konsumen, r.qty, r.tipe, r.picker, r.sprinter, r.jamKeluar, r.jamSampai, r.proses ?? "", r.tunggu ?? "", r.antar ?? "", r.total ?? "", !r.valid ? `Diabaikan: ${r.alasan}` : (r.total ?? 0) <= batas ? "Tepat waktu" : "Lewat SLA", r.sj])
+        tampil.map((r) => [r.tanggal, r.order, r.konsumen, r.qty, r.tipe, r.picker, r.sprinter, r.jamKeluar, r.jamSampai, r.proses ?? "", r.tunggu ?? "", r.antar ?? "", r.total ?? "", !r.valid ? `Diabaikan: ${r.alasan}` : (r.total ?? 0) <= batas ? "Tepat waktu" : "Lewat Tepat Waktu", r.sj])
       )
     );
 
@@ -123,7 +123,7 @@ export function TabelOrder({ data, semua, batas, saringTelat, judul }: { data: R
         <input type="search" value={cari} onChange={(e) => setCari(e.target.value)} placeholder="Cari No Pesanan atau Nama Konsumen..." aria-label="Cari order" className="min-h-10 w-full rounded-[10px] border border-garis-tebal px-3 text-sm sm:w-72" />
         <label className="inline-flex cursor-pointer items-center gap-2 text-sm font-medium">
           <input type="checkbox" checked={hanyaTelat} onChange={(e) => setHanyaTelat(e.target.checked)} className="size-4 accent-merek" />
-          Hanya lewat SLA
+          Hanya lewat tepat waktu
         </label>
         <button type="button" onClick={csv} className="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-[10px] border border-garis-tebal px-3 text-sm font-semibold hover:bg-neutral-100">
           <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M12 4v12m0 0-4-4m4 4 4-4M4 20h16" /></svg>
@@ -166,7 +166,7 @@ export function TabelOrder({ data, semua, batas, saringTelat, judul }: { data: R
                     {!r.valid ? (
                       <span className="text-xs text-redup" title={r.alasan}>Diabaikan: {r.alasan}</span>
                     ) : telat ? (
-                      <span className="rounded-full bg-bahaya-muda px-2.5 py-0.5 text-xs font-bold text-bahaya-teks">Lewat SLA</span>
+                      <span className="rounded-full bg-bahaya-muda px-2.5 py-0.5 text-xs font-bold text-bahaya-teks">Lewat Tepat Waktu</span>
                     ) : (
                       <span className="rounded-full bg-ok-muda px-2.5 py-0.5 text-xs font-bold text-ok-teks">Tepat waktu</span>
                     )}
