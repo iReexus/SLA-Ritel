@@ -137,8 +137,7 @@ export default function Ringkasan() {
                 </li>
               </ul>
             </Panel>
-            {k.lewat > 0 && (
-              <Panel judul="Rincian Keterlambatan (Lewat Tepat Waktu)" keterangan='Tips: Klik angka merah di kolom "Jumlah Order" untuk melihat rincian ordernya di tabel bawah.'>
+            <Panel judul="Rincian Keterlambatan (Lewat Tepat Waktu)" keterangan='Tips: Klik angka merah di kolom "Jumlah Order" untuk melihat rincian ordernya di tabel bawah.'>
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm">
                     <thead className="text-left text-xs uppercase tracking-wide text-redup">
@@ -166,7 +165,6 @@ export default function Ringkasan() {
                   </table>
                 </div>
               </Panel>
-            )}
           </div>
 
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
