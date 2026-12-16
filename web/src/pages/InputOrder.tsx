@@ -207,20 +207,20 @@ export default function InputOrder() {
             </label>
           </div>
           <label className="mt-3 flex flex-col gap-1.5 text-sm font-semibold text-redup">
-            Sprinter
-            <select className={kontrol} value={sprinter} onChange={(e) => setSprinter(e.target.value)}>
-              <option value="">Pilih sprinter</option>
-              {aktif.map((s) => <option key={s.nama} value={s.nama}>{s.nama}</option>)}
-            </select>
+            Picker
+            <input list="daftar-picker" className={`${kontrol} uppercase`} value={picker} onChange={(e) => setPicker(e.target.value)} placeholder="Nama picker" />
+            <datalist id="daftar-picker">{daftarPicker.map((n) => <option key={n} value={n} />)}</datalist>
           </label>
           <label className="mt-3 flex flex-col gap-1.5 text-sm font-semibold text-redup">
             Nomor pesanan (pisahkan dengan baris baru, spasi, atau koma)
             <textarea className={`${kontrol} min-h-40 font-mono`} value={teks} onChange={(e) => setTeks(e.target.value)} placeholder={"2608011234567\n2608017654321"} spellCheck={false} />
           </label>
           <label className="mt-3 flex flex-col gap-1.5 text-sm font-semibold text-redup">
-            Picker
-            <input list="daftar-picker" className={`${kontrol} uppercase`} value={picker} onChange={(e) => setPicker(e.target.value)} placeholder="Nama picker" />
-            <datalist id="daftar-picker">{daftarPicker.map((n) => <option key={n} value={n} />)}</datalist>
+            Sprinter
+            <select className={kontrol} value={sprinter} onChange={(e) => setSprinter(e.target.value)}>
+              <option value="">Pilih sprinter</option>
+              {aktif.map((s) => <option key={s.nama} value={s.nama}>{s.nama}</option>)}
+            </select>
           </label>
           <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-[10px] bg-neutral-50 px-3 py-2.5 text-sm">
             <span><b className="font-mono">{orders.length}</b> order</span>
