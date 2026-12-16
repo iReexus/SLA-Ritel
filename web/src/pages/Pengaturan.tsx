@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Panel } from "../components/Bagian";
-import { Pemuat, Tombol } from "../components/ui";
+import { Segmen } from "../components/Periode";
+import { Pemuat, Tombol, useKonfirmasi } from "../components/ui";
 import { api } from "../lib/api";
 
 interface Sprinter {
@@ -111,11 +112,13 @@ function DaftarPicker() {
   const [edit, setEdit] = useState<{ lama: string; baru: string } | null>(null);
   const [info, setInfo] = useState<{ jenis: "ok" | "err"; teks: string } | null>(null);
   const [kirim, setKirim] = useState(false);
+  const [tanyakan, dialog] = useKonfirmasi();
   useEffect(() => {
     api.ambil<string[]>("/api/admin/picker").then(setDaftar).catch((e: unknown) => setInfo({ jenis: "err", teks: e instanceof Error ? e.message : "Gagal memuat" }));
   }, []);
   const ubah = async (target: string, hapus: boolean, baru?: string) => {
-    if (hapus && !confirm(`Hapus picker ${target}?`)) return;
+    if (baru !== undefined && baru.trim().toUpperCase() === target) return setEdit(null);
+    if (hapus && !(await tanyakan("Hapus picker?", `${target} akan dihapus dari daftar picker. Data SLA lama tidak berubah.`, "Hapus"))) return;
     setKirim(true);
     try {
       setDaftar(await api.kirimJson<string[]>("/api/admin/picker", { nama: target, hapus, baru }));
@@ -158,6 +161,7 @@ function DaftarPicker() {
         </ul>
       )}
       <Info isi={info} />
+      {dialog}
     </Panel>
   );
 }
@@ -168,6 +172,8 @@ export default function Pengaturan() {
   const [pinBaru, setPinBaru] = useState<{ nama: string; pin: string } | null>(null);
   const [sibuk, setSibuk] = useState("");
   const [namaBaru, setNamaBaru] = useState("");
+  const [tanyakan, dialog] = useKonfirmasi();
+  const [tab, setTab] = useState<"sprinter" | "picker">("sprinter");
   const [ubahan, setUbahan] = useState<{ nama: string; baru: string; hp: string } | null>(null);
 
   const muat = useCallback(() => {
@@ -189,7 +195,7 @@ export default function Pengaturan() {
   };
 
   const reset = async (s: Sprinter) => {
-    if (!confirm(`Reset PIN ${s.nama}? PIN lama langsung tidak berlaku.`)) return;
+    if (!(await tanyakan(`Reset PIN ${s.nama}?`, "PIN lama langsung tidak berlaku. PIN baru ditampilkan sekali.", "Reset PIN"))) return;
     setSibuk(s.nama);
     try {
       setPinBaru(await api.kirimJson<{ nama: string; pin: string }>("/api/admin/sprinter/reset", { nama: s.nama }));
@@ -234,7 +240,7 @@ export default function Pengaturan() {
   };
 
   const hapus = async (s: Sprinter) => {
-    if (!confirm(`Hapus sprinter ${s.nama}? Akunnya tidak bisa login lagi. Riwayat surat jalan tetap tersimpan.`)) return;
+    if (!(await tanyakan(`Hapus sprinter ${s.nama}?`, "Akunnya tidak bisa login lagi. Riwayat surat jalan tetap tersimpan.", "Hapus"))) return;
     setSibuk(s.nama);
     try {
       await api.kirimJson("/api/admin/sprinter/hapus", { nama: s.nama });
@@ -249,14 +255,15 @@ export default function Pengaturan() {
 
   return (
     <div className="flex flex-col gap-4">
-      <Panel judul="Akun sprinter" keterangan="Nonaktifkan sprinter yang sudah tidak bertugas. Sprinter baru dan Reset PIN menghasilkan PIN 4 digit baru.">
+      <Segmen label="Kelola data" nilai={tab} onUbah={setTab} opsi={[{ nilai: "sprinter", label: "Sprinter" }, { nilai: "picker", label: "Picker" }]} />
+      {tab === "picker" ? <DaftarPicker /> : <Panel judul="Akun sprinter" keterangan="Klik status untuk aktif/nonaktif. Hapus ada di menu Ubah. Sprinter baru dan Reset PIN mendapat PIN 4 digit.">
         <form onSubmit={tambah} className="mb-3 flex flex-wrap gap-2">
           <input className={`${kontrol} flex-1 uppercase`} value={namaBaru} onChange={(e) => setNamaBaru(e.target.value)} placeholder="Nama sprinter baru" aria-label="Nama sprinter baru" maxLength={30} required />
           <Tombol varian="utama" type="submit" disabled={sibuk === "+" || !namaBaru.trim()}>{sibuk === "+" ? "Menyimpan..." : "Tambah sprinter"}</Tombol>
         </form>
         {!sprinter ? <Pemuat /> : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[760px] text-sm">
+            <table className="w-full min-w-[680px] text-sm">
               <thead className="text-left text-xs uppercase tracking-wide text-redup">
                 <tr><th className="py-2 pr-3">Nama</th><th className="py-2 pr-3">No HP</th><th className="py-2 pr-3">Terakhir login</th><th className="py-2 pr-3">Status</th><th className="py-2" /></tr>
               </thead>
@@ -270,7 +277,8 @@ export default function Pengaturan() {
                       <form id="form-ubah-sprinter" onSubmit={simpanUbahan} className="inline">
                         <button type="submit" disabled={sibuk === s.nama || !ubahan.baru.trim()} className="mr-2 min-h-9 cursor-pointer rounded-lg bg-teks px-3 text-xs font-semibold text-white disabled:opacity-50">{sibuk === s.nama ? "Menyimpan..." : "Simpan"}</button>
                       </form>
-                      <button type="button" onClick={() => setUbahan(null)} className="min-h-9 cursor-pointer rounded-lg border border-garis-tebal px-3 text-xs font-semibold hover:bg-neutral-100">Batal</button>
+                      <button type="button" onClick={() => setUbahan(null)} className="mr-2 min-h-9 cursor-pointer rounded-lg border border-garis-tebal px-3 text-xs font-semibold hover:bg-neutral-100">Batal</button>
+                      <button type="button" disabled={sibuk === s.nama} onClick={() => hapus(s)} className="min-h-9 cursor-pointer rounded-lg px-3 text-xs font-semibold text-bahaya-teks hover:bg-bahaya-muda disabled:opacity-50">Hapus sprinter</button>
                     </td>
                   </tr>
                 ) : (
@@ -278,12 +286,14 @@ export default function Pengaturan() {
                     <td className="py-2 pr-3 font-semibold">{s.nama}{s.pinBawaan && <span className="ml-2 rounded-full bg-waspada-muda px-2 py-0.5 text-xs font-bold text-waspada">PIN bawaan</span>}</td>
                     <td className="py-2 pr-3 font-mono">{s.hp || "-"}</td>
                     <td className="py-2 pr-3 text-redup">{s.login || "Belum pernah"}</td>
-                    <td className="py-2 pr-3">{s.aktif ? <span className="font-semibold text-ok-teks">Aktif</span> : <span className="text-redup">Nonaktif</span>}</td>
+                    <td className="py-2 pr-3">
+                      <button type="button" disabled={sibuk === s.nama} onClick={() => ubahAktif(s)} aria-label={`${s.nama} ${s.aktif ? "aktif, klik untuk nonaktifkan" : "nonaktif, klik untuk aktifkan"}`} title={s.aktif ? "Klik untuk nonaktifkan" : "Klik untuk aktifkan"} className={`inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-full px-3 text-xs font-semibold disabled:opacity-50 ${s.aktif ? "bg-ok-muda text-ok-teks hover:brightness-95" : "bg-neutral-100 text-redup hover:bg-neutral-200"}`}>
+                        <span className={`size-2 rounded-full ${s.aktif ? "bg-ok-teks" : "bg-neutral-400"}`} />{s.aktif ? "Aktif" : "Nonaktif"}
+                      </button>
+                    </td>
                     <td className="py-2 text-right whitespace-nowrap">
                       <button type="button" disabled={sibuk === s.nama} onClick={() => setUbahan({ nama: s.nama, baru: s.nama, hp: s.hp })} className="mr-2 min-h-9 cursor-pointer rounded-lg border border-garis-tebal px-3 text-xs font-semibold hover:bg-neutral-100 disabled:opacity-50">Ubah</button>
-                      <button type="button" disabled={sibuk === s.nama} onClick={() => ubahAktif(s)} className="mr-2 min-h-9 cursor-pointer rounded-lg border border-garis-tebal px-3 text-xs font-semibold hover:bg-neutral-100 disabled:opacity-50">{s.aktif ? "Nonaktifkan" : "Aktifkan"}</button>
-                      <button type="button" disabled={sibuk === s.nama} onClick={() => reset(s)} className="mr-2 min-h-9 cursor-pointer rounded-lg border border-garis-tebal px-3 text-xs font-semibold hover:bg-neutral-100 disabled:opacity-50">Reset PIN</button>
-                      <button type="button" disabled={sibuk === s.nama} onClick={() => hapus(s)} className="min-h-9 cursor-pointer rounded-lg border border-[#f1b8b4] px-3 text-xs font-semibold text-bahaya-teks hover:bg-bahaya-muda disabled:opacity-50">Hapus</button>
+                      <button type="button" disabled={sibuk === s.nama} onClick={() => reset(s)} className="min-h-9 cursor-pointer rounded-lg border border-garis-tebal px-3 text-xs font-semibold hover:bg-neutral-100 disabled:opacity-50">Reset PIN</button>
                     </td>
                   </tr>
                 ))}
@@ -299,8 +309,8 @@ export default function Pengaturan() {
             <button type="button" className="mt-1 cursor-pointer text-sm underline" onClick={() => setPinBaru(null)}>Sembunyikan</button>
           </div>
         )}
-      </Panel>
-      <DaftarPicker />
+      </Panel>}
+      {dialog}
       <TokenGinee />
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <FormPin judul="PIN admin" keterangan="Dipakai untuk Input Order, Upload WMS, dan Pengaturan." url="/api/admin/pin" pakaiLama />

@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ComponentProps, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { munculkan } from "../lib/gerak";
 
 const dasarKontrol =
@@ -156,5 +156,56 @@ export function Pemuat({ teks = "Memuat data..." }: { teks?: string }) {
       </svg>
       <span>{teks}</span>
     </div>
+  );
+}
+
+interface Tanya {
+  judul: string;
+  pesan: string;
+  setuju: string;
+  jawab: (ya: boolean) => void;
+}
+
+export function useKonfirmasi() {
+  const [tanya, setTanya] = useState<Tanya | null>(null);
+  const tanyakan = useCallback(
+    (judul: string, pesan: string, setuju = "Ya, lanjutkan") => new Promise<boolean>((jawab) => setTanya({ judul, pesan, setuju, jawab })),
+    []
+  );
+  const tutup = (ya: boolean) => {
+    tanya?.jawab(ya);
+    setTanya(null);
+  };
+  const dialog = tanya && <DialogKonfirmasi tanya={tanya} onJawab={tutup} />;
+  return [tanyakan, dialog] as const;
+}
+
+function DialogKonfirmasi({ tanya, onJawab }: { tanya: Tanya; onJawab: (ya: boolean) => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const ya = useRef(false);
+  useEffect(() => {
+    ref.current?.showModal();
+  }, []);
+  const pilih = (nilai: boolean) => {
+    ya.current = nilai;
+    ref.current?.close();
+  };
+  return (
+    <dialog
+      ref={ref}
+      onClose={() => onJawab(ya.current)}
+      onClick={(e) => e.target === ref.current && pilih(false)}
+      aria-labelledby="judul-konfirmasi"
+      className="m-auto w-[min(420px,calc(100vw-2rem))] rounded-2xl border border-garis bg-white p-0 text-teks shadow-xl backdrop:bg-black/50"
+    >
+      <div className="p-5">
+        <h2 id="judul-konfirmasi" className="text-lg font-semibold">{tanya.judul}</h2>
+        <p className="mt-1.5 text-sm text-redup">{tanya.pesan}</p>
+      </div>
+      <div className="flex justify-end gap-2 border-t border-garis px-5 py-3">
+        <Tombol type="button" onClick={() => pilih(false)} autoFocus>Batal</Tombol>
+        <Tombol type="button" varian="utama" onClick={() => pilih(true)}>{tanya.setuju}</Tombol>
+      </div>
+    </dialog>
   );
 }
