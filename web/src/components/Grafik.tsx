@@ -35,10 +35,29 @@ export function GrafikPersen({ data, height = 300, volume = true }: { data: Titi
     axis: { x: { title: false, labelAutoRotate: false }, y: { title: false, labelFormatter: (v: number) => `${v}%` } },
     tooltip: { items: [{ channel: "y", name: "Tepat waktu", valueFormatter: persen }] }
   };
+  const puncak = Math.max(1, ...data.map((d) => d.volume));
+  const skalaVolume = { y: { domainMin: 0, domainMax: puncak * 1.15, nice: false } };
+  const tinggiPlot = Math.max(120, height - 52);
   const batasDalam = volume ? 6 : 12;
+  const dasarAwal = (d: TitikPersen) =>
+    d.persen >= batasDalam ? d.persen - (volume ? (d.persen >= 20 ? 12 : d.persen >= 12 ? 8 : 4) : 6) : d.persen + 1;
+  const dataLabel = data.map((d) => {
+    let dasar = dasarAwal(d);
+    if (volume && d.volume > 0 && d.persen >= batasDalam) {
+      const yVolume = (d.volume / (puncak * 1.15)) * tinggiPlot;
+      const bawah = (dasar / 100) * tinggiPlot;
+      if (yVolume + 10 > bawah && yVolume - 10 < bawah + 10) {
+        const atas = ((yVolume + 13) / tinggiPlot) * 100;
+        const turun = ((yVolume - 23) / tinggiPlot) * 100;
+        if (yVolume + 23 <= (d.persen / 100) * tinggiPlot - 3) dasar = atas;
+        else if (yVolume - 23 >= 2) dasar = turun;
+      }
+    }
+    return { ...d, dasar };
+  });
   const angkaBatang = {
     type: "text",
-    data: data.map((d) => ({ ...d, dasar: d.persen >= batasDalam ? d.persen - (volume ? (d.persen >= 20 ? 12 : d.persen >= 12 ? 8 : 4) : 6) : d.persen + 1 })),
+    data: dataLabel,
     yField: "dasar",
     scale: { y: { domainMin: 0, domainMax: 100 } },
     axis: { y: false },
@@ -52,8 +71,6 @@ export function GrafikPersen({ data, height = 300, volume = true }: { data: Titi
       textBaseline: "bottom"
     }
   };
-  const puncak = Math.max(1, ...data.map((d) => d.volume));
-  const skalaVolume = { y: { domainMin: 0, domainMax: puncak * 1.15, nice: false } };
   const jumlah = data.length;
   const garis = [
     {
@@ -71,31 +88,45 @@ export function GrafikPersen({ data, height = 300, volume = true }: { data: Titi
       style: { fill: "#ffffff", stroke: WARNA_GARIS, lineWidth: 2, r: 4 },
       tooltip: false,
       axis: { y: false }
-    },
-    {
-      type: "text",
-      yField: "volume",
-      scale: skalaVolume,
-      axis: { y: false },
-      tooltip: false,
-      style: {
-        text: (d: TitikPersen) => (d.volume ? d.volume.toLocaleString("id-ID") : ""),
-        fontSize: 10,
-        fontWeight: 700,
-        fill: WARNA_GARIS,
-        textAlign: (_: TitikPersen, i: number) => (i === jumlah - 1 ? "end" : "start"),
-        textBaseline: "middle",
-        dx: (_: TitikPersen, i: number) => (i === jumlah - 1 ? -8 : 8),
-        background: true,
-        backgroundFill: "#ffffff",
-        backgroundOpacity: 1,
-        backgroundFillOpacity: 1,
-        backgroundStroke: "#b9c9df",
-        backgroundRadius: 4,
-        backgroundPadding: [1, 4]
-      }
     }
   ];
+  const dataVolume = data.map((d) => {
+    const yVolume = (d.volume / (puncak * 1.15)) * tinggiPlot;
+    let naik = 0;
+    if (d.volume > 0) {
+      if (yVolume < 9) naik = 9 - yVolume;
+      if (d.persen < batasDalam) {
+        const labelAtas = ((d.persen + 1) / 100) * tinggiPlot + 10;
+        if (yVolume - 9 + naik < labelAtas + 2) naik = labelAtas + 11 - yVolume;
+      }
+    }
+    return { ...d, _naik: naik };
+  });
+  const teksVolume = {
+    type: "text",
+    data: dataVolume,
+    yField: "volume",
+    scale: skalaVolume,
+    axis: { y: false },
+    tooltip: false,
+    style: {
+      text: (d: TitikPersen) => (d.volume ? d.volume.toLocaleString("id-ID") : ""),
+      fontSize: 10,
+      fontWeight: 700,
+      fill: WARNA_GARIS,
+      textAlign: (_: TitikPersen, i: number) => (i === jumlah - 1 ? "end" : "start"),
+      textBaseline: "middle",
+      dx: (_: TitikPersen, i: number) => (i === jumlah - 1 ? -8 : 8),
+      dy: (d: TitikPersen & { _naik: number }) => -d._naik,
+      background: true,
+      backgroundFill: "#ffffff",
+      backgroundOpacity: 1,
+      backgroundFillOpacity: 1,
+      backgroundStroke: "#b9c9df",
+      backgroundRadius: 4,
+      backgroundPadding: [1, 4]
+    }
+  };
   return (
     <>
       <ul className="mb-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-redup">
@@ -113,7 +144,7 @@ export function GrafikPersen({ data, height = 300, volume = true }: { data: Titi
         )}
       </ul>
       <Geser lebar={volume ? 560 : Math.max(560, data.length * 64)}>
-        <DualAxes {...tema} height={height} data={data} xField="x" legend={false} children={volume ? [batang, angkaBatang, ...garis] : [batang, angkaBatang]} />
+        <DualAxes {...tema} height={height} data={data} xField="x" legend={false} children={volume ? [batang, ...garis, angkaBatang, teksVolume] : [batang, angkaBatang]} />
       </Geser>
     </>
   );
