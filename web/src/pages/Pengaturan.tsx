@@ -105,11 +105,70 @@ function TokenGinee() {
   );
 }
 
+function DaftarPicker() {
+  const [daftar, setDaftar] = useState<string[] | null>(null);
+  const [nama, setNama] = useState("");
+  const [edit, setEdit] = useState<{ lama: string; baru: string } | null>(null);
+  const [info, setInfo] = useState<{ jenis: "ok" | "err"; teks: string } | null>(null);
+  const [kirim, setKirim] = useState(false);
+  useEffect(() => {
+    api.ambil<string[]>("/api/admin/picker").then(setDaftar).catch((e: unknown) => setInfo({ jenis: "err", teks: e instanceof Error ? e.message : "Gagal memuat" }));
+  }, []);
+  const ubah = async (target: string, hapus: boolean, baru?: string) => {
+    if (hapus && !confirm(`Hapus picker ${target}?`)) return;
+    setKirim(true);
+    try {
+      setDaftar(await api.kirimJson<string[]>("/api/admin/picker", { nama: target, hapus, baru }));
+      setInfo({ jenis: "ok", teks: baru ? `${target} diganti menjadi ${baru.toUpperCase()}` : hapus ? `${target} dihapus` : `${target.toUpperCase()} ditambahkan` });
+      if (baru) setEdit(null);
+      else if (!hapus) setNama("");
+    } catch (e) {
+      setInfo({ jenis: "err", teks: e instanceof Error ? e.message : "Gagal menyimpan" });
+    } finally {
+      setKirim(false);
+    }
+  };
+  return (
+    <Panel judul="Nama picker" keterangan="Daftar pilihan picker di Input Order. Tersimpan di tab Master_Picker.">
+      <form onSubmit={(e) => { e.preventDefault(); ubah(nama, false); }} className="mb-3 flex flex-wrap gap-2">
+        <input className={`${kontrol} flex-1 uppercase`} value={nama} onChange={(e) => setNama(e.target.value)} placeholder="Nama picker baru" aria-label="Nama picker baru" maxLength={30} required />
+        <Tombol varian="utama" type="submit" disabled={kirim || !nama.trim()}>Tambah picker</Tombol>
+      </form>
+      {!daftar ? <Pemuat /> : !daftar.length ? <p className="text-sm text-redup">Belum ada picker</p> : (
+        <ul className="flex flex-wrap gap-2">
+          {daftar.map((n) => edit?.lama === n ? (
+            <li key={n}>
+              <form onSubmit={(e) => { e.preventDefault(); ubah(n, false, edit.baru); }} className="flex items-center gap-1 rounded-full border-2 border-teks py-0.5 pl-3 pr-1">
+                <input autoFocus className="w-36 bg-transparent text-sm font-semibold uppercase outline-none" value={edit.baru} onChange={(e) => setEdit({ lama: n, baru: e.target.value })} aria-label={`Nama baru untuk ${n}`} maxLength={30} required />
+                <button type="submit" disabled={kirim || !edit.baru.trim()} className="min-h-7 cursor-pointer rounded-full bg-teks px-3 text-xs font-semibold text-white disabled:opacity-50">Simpan</button>
+                <button type="button" onClick={() => setEdit(null)} className="min-h-7 cursor-pointer rounded-full px-2 text-xs font-semibold text-redup hover:bg-neutral-100">Batal</button>
+              </form>
+            </li>
+          ) : (
+            <li key={n} className="flex items-center gap-1 rounded-full border border-garis-tebal py-1 pl-3 pr-1 text-sm font-semibold">
+              {n}
+              <button type="button" disabled={kirim} onClick={() => setEdit({ lama: n, baru: n })} aria-label={`Ubah ${n}`} className="grid size-7 cursor-pointer place-items-center rounded-full text-redup hover:bg-neutral-100 hover:text-teks disabled:opacity-50">
+                <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z" /></svg>
+              </button>
+              <button type="button" disabled={kirim} onClick={() => ubah(n, true)} aria-label={`Hapus ${n}`} className="grid size-7 cursor-pointer place-items-center rounded-full text-redup hover:bg-bahaya-muda hover:text-bahaya-teks disabled:opacity-50">
+                <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <Info isi={info} />
+    </Panel>
+  );
+}
+
 export default function Pengaturan() {
   const [sprinter, setSprinter] = useState<Sprinter[] | null>(null);
   const [info, setInfo] = useState<{ jenis: "ok" | "err"; teks: string } | null>(null);
   const [pinBaru, setPinBaru] = useState<{ nama: string; pin: string } | null>(null);
   const [sibuk, setSibuk] = useState("");
+  const [namaBaru, setNamaBaru] = useState("");
+  const [ubahan, setUbahan] = useState<{ nama: string; baru: string; hp: string } | null>(null);
 
   const muat = useCallback(() => {
     api.ambil<{ sprinter: Sprinter[] }>("/api/admin/ringkas").then((d) => setSprinter(d.sprinter)).catch((e: unknown) => setInfo({ jenis: "err", teks: e instanceof Error ? e.message : "Gagal memuat" }));
@@ -142,25 +201,89 @@ export default function Pengaturan() {
     }
   };
 
+  const tambah = async (e: FormEvent) => {
+    e.preventDefault();
+    setSibuk("+");
+    try {
+      setPinBaru(await api.kirimJson<{ nama: string; pin: string }>("/api/admin/sprinter/tambah", { nama: namaBaru }));
+      setNamaBaru("");
+      setInfo(null);
+      muat();
+    } catch (err) {
+      setInfo({ jenis: "err", teks: err instanceof Error ? err.message : "Gagal menambah" });
+    } finally {
+      setSibuk("");
+    }
+  };
+
+  const simpanUbahan = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!ubahan) return;
+    setSibuk(ubahan.nama);
+    try {
+      const r = await api.kirimJson<{ nama: string; pin: string | null }>("/api/admin/sprinter/ubah", ubahan);
+      if (r.pin) setPinBaru({ nama: r.nama, pin: r.pin });
+      setInfo({ jenis: "ok", teks: `Data ${r.nama} tersimpan` });
+      setUbahan(null);
+      muat();
+    } catch (err) {
+      setInfo({ jenis: "err", teks: err instanceof Error ? err.message : "Gagal menyimpan" });
+    } finally {
+      setSibuk("");
+    }
+  };
+
+  const hapus = async (s: Sprinter) => {
+    if (!confirm(`Hapus sprinter ${s.nama}? Akunnya tidak bisa login lagi. Riwayat surat jalan tetap tersimpan.`)) return;
+    setSibuk(s.nama);
+    try {
+      await api.kirimJson("/api/admin/sprinter/hapus", { nama: s.nama });
+      setInfo({ jenis: "ok", teks: `${s.nama} dihapus` });
+      muat();
+    } catch (e) {
+      setInfo({ jenis: "err", teks: e instanceof Error ? e.message : "Gagal menghapus" });
+    } finally {
+      setSibuk("");
+    }
+  };
+
   return (
     <div className="flex flex-col gap-4">
-      <Panel judul="Akun sprinter" keterangan="Nonaktifkan sprinter yang sudah tidak bertugas. Reset PIN menghasilkan PIN 4 digit baru.">
+      <Panel judul="Akun sprinter" keterangan="Nonaktifkan sprinter yang sudah tidak bertugas. Sprinter baru dan Reset PIN menghasilkan PIN 4 digit baru.">
+        <form onSubmit={tambah} className="mb-3 flex flex-wrap gap-2">
+          <input className={`${kontrol} flex-1 uppercase`} value={namaBaru} onChange={(e) => setNamaBaru(e.target.value)} placeholder="Nama sprinter baru" aria-label="Nama sprinter baru" maxLength={30} required />
+          <Tombol varian="utama" type="submit" disabled={sibuk === "+" || !namaBaru.trim()}>{sibuk === "+" ? "Menyimpan..." : "Tambah sprinter"}</Tombol>
+        </form>
         {!sprinter ? <Pemuat /> : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[640px] text-sm">
+            <table className="w-full min-w-[760px] text-sm">
               <thead className="text-left text-xs uppercase tracking-wide text-redup">
                 <tr><th className="py-2 pr-3">Nama</th><th className="py-2 pr-3">No HP</th><th className="py-2 pr-3">Terakhir login</th><th className="py-2 pr-3">Status</th><th className="py-2" /></tr>
               </thead>
               <tbody>
-                {sprinter.map((s) => (
+                {sprinter.map((s) => ubahan?.nama === s.nama ? (
+                  <tr key={s.nama} className="border-t border-garis">
+                    <td className="py-2 pr-3"><input form="form-ubah-sprinter" autoFocus className={`${kontrol} uppercase`} value={ubahan.baru} onChange={(e) => setUbahan({ ...ubahan, baru: e.target.value })} aria-label="Nama sprinter" maxLength={30} required /></td>
+                    <td className="py-2 pr-3"><input form="form-ubah-sprinter" inputMode="tel" className={`${kontrol} font-mono`} value={ubahan.hp} onChange={(e) => setUbahan({ ...ubahan, hp: e.target.value })} aria-label="No HP" maxLength={20} placeholder="08..." /></td>
+                    <td colSpan={2} className="py-2 pr-3 text-xs text-redup">{ubahan.baru.trim().toUpperCase() !== s.nama && "Ganti nama membuat PIN baru"}</td>
+                    <td className="py-2 text-right whitespace-nowrap">
+                      <form id="form-ubah-sprinter" onSubmit={simpanUbahan} className="inline">
+                        <button type="submit" disabled={sibuk === s.nama || !ubahan.baru.trim()} className="mr-2 min-h-9 cursor-pointer rounded-lg bg-teks px-3 text-xs font-semibold text-white disabled:opacity-50">{sibuk === s.nama ? "Menyimpan..." : "Simpan"}</button>
+                      </form>
+                      <button type="button" onClick={() => setUbahan(null)} className="min-h-9 cursor-pointer rounded-lg border border-garis-tebal px-3 text-xs font-semibold hover:bg-neutral-100">Batal</button>
+                    </td>
+                  </tr>
+                ) : (
                   <tr key={s.nama} className="border-t border-garis">
                     <td className="py-2 pr-3 font-semibold">{s.nama}{s.pinBawaan && <span className="ml-2 rounded-full bg-waspada-muda px-2 py-0.5 text-xs font-bold text-waspada">PIN bawaan</span>}</td>
                     <td className="py-2 pr-3 font-mono">{s.hp || "-"}</td>
                     <td className="py-2 pr-3 text-redup">{s.login || "Belum pernah"}</td>
                     <td className="py-2 pr-3">{s.aktif ? <span className="font-semibold text-ok-teks">Aktif</span> : <span className="text-redup">Nonaktif</span>}</td>
                     <td className="py-2 text-right whitespace-nowrap">
+                      <button type="button" disabled={sibuk === s.nama} onClick={() => setUbahan({ nama: s.nama, baru: s.nama, hp: s.hp })} className="mr-2 min-h-9 cursor-pointer rounded-lg border border-garis-tebal px-3 text-xs font-semibold hover:bg-neutral-100 disabled:opacity-50">Ubah</button>
                       <button type="button" disabled={sibuk === s.nama} onClick={() => ubahAktif(s)} className="mr-2 min-h-9 cursor-pointer rounded-lg border border-garis-tebal px-3 text-xs font-semibold hover:bg-neutral-100 disabled:opacity-50">{s.aktif ? "Nonaktifkan" : "Aktifkan"}</button>
-                      <button type="button" disabled={sibuk === s.nama} onClick={() => reset(s)} className="min-h-9 cursor-pointer rounded-lg border border-garis-tebal px-3 text-xs font-semibold hover:bg-neutral-100 disabled:opacity-50">Reset PIN</button>
+                      <button type="button" disabled={sibuk === s.nama} onClick={() => reset(s)} className="mr-2 min-h-9 cursor-pointer rounded-lg border border-garis-tebal px-3 text-xs font-semibold hover:bg-neutral-100 disabled:opacity-50">Reset PIN</button>
+                      <button type="button" disabled={sibuk === s.nama} onClick={() => hapus(s)} className="min-h-9 cursor-pointer rounded-lg border border-[#f1b8b4] px-3 text-xs font-semibold text-bahaya-teks hover:bg-bahaya-muda disabled:opacity-50">Hapus</button>
                     </td>
                   </tr>
                 ))}
@@ -177,6 +300,7 @@ export default function Pengaturan() {
           </div>
         )}
       </Panel>
+      <DaftarPicker />
       <TokenGinee />
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <FormPin judul="PIN admin" keterangan="Dipakai untuk Input Order, Upload WMS, dan Pengaturan." url="/api/admin/pin" pakaiLama />

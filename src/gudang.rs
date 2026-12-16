@@ -21,6 +21,7 @@ use crate::{
 pub const TAB_SLA: &str = "data sla";
 pub const TAB_SKU: &str = "Data_SKU";
 pub const TAB_SPRINTER: &str = "Master_Sprinter";
+pub const TAB_PICKER: &str = "Master_Picker";
 pub const TAB_SJ: &str = "Log_SuratJalan";
 pub const TAB_LOG: &str = "Log_Input";
 pub const TAB_SISTEM: &str = "_Sistem";

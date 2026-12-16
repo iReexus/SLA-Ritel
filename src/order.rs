@@ -15,7 +15,7 @@ use crate::{
     dasbor::indeks_sku,
     error::{AppError, Hasil, ok},
     ginee::{InfoGinee, cari_aman},
-    gudang::{Gudang, MENUNGGU, SAMPAI_TOKO, SEBAGIAN, SELESAI, SuratJalan, TAB_SISTEM, TAB_SJ, TAB_SKU, TAB_SLA, TAB_SPRINTER, normal_order, order_valid, salin_format, sel},
+    gudang::{Gudang, MENUNGGU, SAMPAI_TOKO, SEBAGIAN, SELESAI, SuratJalan, TAB_PICKER, TAB_SISTEM, TAB_SJ, TAB_SKU, TAB_SLA, TAB_SPRINTER, normal_order, order_valid, salin_format, sel},
     sheets::rentang,
     waktu::{baca_ymd, hari_ini, iso_utc, jam_sekarang, nama_hari, normal_jam, pecahan_hari, serial_tanggal, ymd},
 };
@@ -312,6 +312,14 @@ pub async fn kirim_order(State(g): St, headers: HeaderMap, Json(isi): Json<Kirim
 
 pub async fn daftar_picker(State(g): St, headers: HeaderMap) -> Hasil<Json<Value>> {
     wajib_admin(&g, &headers)?;
+    ok(json!(nama_picker(&g).await?))
+}
+
+async fn nama_picker(g: &Gudang) -> Hasil<Vec<String>> {
+    if g.sheets.info_tab().await?.contains_key(TAB_PICKER) {
+        let baris = g.sheets.get(&rentang(TAB_PICKER, "A2:A")).await?;
+        return Ok(baris.iter().map(|b| sel(b, 0).to_uppercase()).filter(|n| !n.is_empty()).collect());
+    }
     let tabel = g.sla().await?;
     let mut hitung: HashMap<String, usize> = HashMap::new();
     for b in tabel.iter().skip(1).rev().take(3000) {
@@ -322,7 +330,65 @@ pub async fn daftar_picker(State(g): St, headers: HeaderMap) -> Hasil<Json<Value
     }
     let mut nama: Vec<(String, usize)> = hitung.into_iter().collect();
     nama.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-    ok(json!(nama.into_iter().map(|(n, _)| n).collect::<Vec<_>>()))
+    let nama: Vec<String> = nama.into_iter().map(|(n, _)| n).collect();
+    g.sheets
+        .struktur(vec![json!({ "addSheet": { "properties": { "title": TAB_PICKER, "gridProperties": { "rowCount": 500, "columnCount": 1 } } } })])
+        .await?;
+    let mut isi = vec![vec![json!("Nama Picker")]];
+    isi.extend(nama.iter().map(|n| vec![json!(n)]));
+    g.sheets.tulis_banyak(vec![(rentang(TAB_PICKER, &format!("A1:A{}", isi.len())), isi)]).await?;
+    Ok(nama)
+}
+
+fn nama_bersih(nama: &str) -> Option<String> {
+    let nama = nama.split_whitespace().collect::<Vec<_>>().join(" ").to_uppercase();
+    let boleh = nama.chars().all(|c| c.is_alphanumeric() || matches!(c, ' ' | '.' | '\'' | '-'));
+    (boleh && nama.chars().next().is_some_and(char::is_alphanumeric) && nama.chars().count() <= 30).then_some(nama)
+}
+
+#[derive(Deserialize)]
+pub struct UbahPicker {
+    nama: String,
+    #[serde(default)]
+    hapus: bool,
+    baru: Option<String>,
+}
+
+pub async fn ubah_picker(State(g): St, headers: HeaderMap, Json(isi): Json<UbahPicker>) -> Hasil<Json<Value>> {
+    wajib_admin(&g, &headers)?;
+    let nama = nama_bersih(&isi.nama).ok_or_else(|| AppError::salah("Nama hanya huruf, angka, spasi, titik, maksimal 30 karakter"))?;
+    let _kunci = g.kunci_tulis.lock().await;
+    let mut daftar = nama_picker(&g).await?;
+    let lama = daftar.len();
+    let ganti = match isi.baru.as_deref() {
+        Some(b) => Some(nama_bersih(b).ok_or_else(|| AppError::salah("Nama baru hanya huruf, angka, spasi, titik, maksimal 30 karakter"))?),
+        None => None,
+    };
+    if let Some(baru) = &ganti {
+        if baru != &nama && daftar.contains(baru) {
+            return Err(AppError::salah("Nama picker sudah ada"));
+        }
+        let posisi = daftar.iter().position(|n| n == &nama).ok_or_else(|| AppError::tidak_ada("Picker tidak ditemukan"))?;
+        daftar[posisi] = baru.clone();
+    } else if isi.hapus {
+        daftar.retain(|n| n != &nama);
+        if daftar.len() == lama {
+            return Err(AppError::tidak_ada("Picker tidak ditemukan"));
+        }
+    } else {
+        if daftar.contains(&nama) {
+            return Err(AppError::salah("Nama picker sudah ada"));
+        }
+        daftar.push(nama.clone());
+    }
+    let mut kolom: Vec<Vec<Value>> = daftar.iter().map(|n| vec![json!(n)]).collect();
+    kolom.extend(std::iter::repeat_with(|| vec![json!("")]).take(lama.saturating_sub(daftar.len()).max(1)));
+    g.sheets.tulis_banyak(vec![(rentang(TAB_PICKER, &format!("A2:A{}", kolom.len() + 1)), kolom)]).await?;
+    match &ganti {
+        Some(baru) => g.catat("ADMIN", "UBAH_PICKER", "", "", &format!("{nama} -> {baru}")).await,
+        None => g.catat("ADMIN", if isi.hapus { "HAPUS_PICKER" } else { "TAMBAH_PICKER" }, "", "", &nama).await,
+    }
+    ok(json!(daftar))
 }
 
 pub async fn detail_sj(State(g): St, headers: HeaderMap, Path(sj): Path<String>) -> Hasil<Json<Value>> {
@@ -459,6 +525,74 @@ pub async fn reset_pin(State(g): St, headers: HeaderMap, Json(isi): Json<UbahSpr
     ok(json!({ "nama": nama, "pin": pin }))
 }
 
+pub async fn tambah_sprinter(State(g): St, headers: HeaderMap, Json(isi): Json<UbahSprinter>) -> Hasil<Json<Value>> {
+    wajib_admin(&g, &headers)?;
+    let nama = nama_bersih(&isi.nama).ok_or_else(|| AppError::salah("Nama hanya huruf, angka, spasi, titik, maksimal 30 karakter"))?;
+    let _kunci = g.kunci_tulis.lock().await;
+    if g.sprinter().await?.iter().any(|s| s.nama == nama) {
+        return Err(AppError::salah("Nama sprinter sudah ada"));
+    }
+    let pin = pin_acak();
+    let simpan = if g.cfg.pin_hash { hash_pin(&g.cfg.pin_pepper, &nama, &pin) } else { pin.clone() };
+    g.sheets.tambah(&rentang(TAB_SPRINTER, "A:C"), vec![vec![json!(nama), json!(simpan), json!("Ya")]]).await?;
+    g.catat("ADMIN", "TAMBAH_SPRINTER", "", "", &nama).await;
+    ok(json!({ "nama": nama, "pin": pin }))
+}
+
+#[derive(Deserialize)]
+pub struct EditSprinter {
+    nama: String,
+    baru: String,
+    #[serde(default)]
+    hp: String,
+}
+
+fn hp_bersih(hp: &str) -> Option<String> {
+    let hp = hp.trim();
+    (hp.chars().count() <= 20 && hp.chars().all(|c| c.is_ascii_digit() || matches!(c, '+' | ' ' | '-'))).then(|| hp.to_string())
+}
+
+pub async fn ubah_sprinter(State(g): St, headers: HeaderMap, Json(isi): Json<EditSprinter>) -> Hasil<Json<Value>> {
+    wajib_admin(&g, &headers)?;
+    let nama = isi.nama.trim().to_uppercase();
+    let baru = nama_bersih(&isi.baru).ok_or_else(|| AppError::salah("Nama hanya huruf, angka, spasi, titik, maksimal 30 karakter"))?;
+    let hp = hp_bersih(&isi.hp).ok_or_else(|| AppError::salah("No HP hanya angka, maksimal 20 karakter"))?;
+    let _kunci = g.kunci_tulis.lock().await;
+    let (daftar, log) = tokio::try_join!(g.sprinter(), g.surat_jalan())?;
+    if baru != nama && daftar.iter().any(|s| s.nama == baru) {
+        return Err(AppError::salah("Nama sprinter sudah ada"));
+    }
+    let s = daftar.into_iter().find(|s| s.nama == nama).ok_or_else(|| AppError::tidak_ada("Sprinter tidak ditemukan"))?;
+    let mut tulis = vec![(rentang(TAB_SPRINTER, &format!("D{}", s.baris)), vec![vec![json!(hp)]])];
+    let mut pin = None;
+    if baru != nama {
+        if log.iter().any(|j| j.sprinter == nama && j.status != SELESAI) {
+            return Err(AppError::salah("Sprinter masih membawa surat jalan yang belum selesai, nama belum bisa diganti"));
+        }
+        let acak = pin_acak();
+        let simpan = if g.cfg.pin_hash { hash_pin(&g.cfg.pin_pepper, &baru, &acak) } else { acak.clone() };
+        tulis.push((rentang(TAB_SPRINTER, &format!("A{0}:B{0}", s.baris)), vec![vec![json!(baru), json!(simpan)]]));
+        pin = Some(acak);
+    }
+    g.sheets.tulis_banyak(tulis).await?;
+    g.catat("ADMIN", "UBAH_SPRINTER", "", "", &format!("{nama} -> {baru}, hp {hp}")).await;
+    ok(json!({ "nama": baru, "pin": pin }))
+}
+
+pub async fn hapus_sprinter(State(g): St, headers: HeaderMap, Json(isi): Json<UbahSprinter>) -> Hasil<Json<Value>> {
+    wajib_admin(&g, &headers)?;
+    let nama = isi.nama.trim().to_uppercase();
+    let _kunci = g.kunci_tulis.lock().await;
+    let (daftar, log) = tokio::try_join!(g.sprinter(), g.surat_jalan())?;
+    let s = daftar.into_iter().find(|s| s.nama == nama).ok_or_else(|| AppError::tidak_ada("Sprinter tidak ditemukan"))?;
+    if log.iter().any(|j| j.sprinter == nama && j.status != SELESAI) {
+        return Err(AppError::salah("Sprinter masih membawa surat jalan yang belum selesai"));
+    }
+    g.sheets.tulis_banyak(vec![(rentang(TAB_SPRINTER, &format!("A{0}:E{0}", s.baris)), vec![vec![json!(""); 5]])]).await?;
+    g.catat("ADMIN", "HAPUS_SPRINTER", "", "", &nama).await;
+    ok(true)
+}
+
 pub async fn tugas(State(g): St, headers: HeaderMap) -> Hasil<Json<Value>> {
     let nama = wajib_sprinter(&g, &headers).await?;
     let log = g.surat_jalan().await?;
@@ -560,6 +694,16 @@ pub async fn sampai_gudang(State(g): St, headers: HeaderMap, Json(isi): Json<Aks
 #[cfg(test)]
 mod uji {
     use super::*;
+
+    #[test]
+    fn nama_bersih_saring() {
+        assert_eq!(nama_bersih("  budi   santoso "), Some("BUDI SANTOSO".into()));
+        assert_eq!(nama_bersih("=HYPERLINK(1)"), None);
+        assert_eq!(nama_bersih(""), None);
+        assert_eq!(nama_bersih(&"A".repeat(31)), None);
+        assert_eq!(hp_bersih(" 0812-3456 "), Some("0812-3456".into()));
+        assert_eq!(hp_bersih("=1+1"), None);
+    }
 
     #[test]
     fn edit_order_tambah_hapus() {
