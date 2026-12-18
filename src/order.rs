@@ -423,7 +423,7 @@ pub async fn detail_sj(State(g): St, headers: HeaderMap, Path(sj): Path<String>)
         .iter()
         .map(|o| {
             let b = peta.get(o);
-            json!({ "order": o, "konsumen": b.map(|b| sel(b, 3)).unwrap_or(""), "qty": b.map(|b| sel(b, 4)).unwrap_or("") })
+            json!({ "order": o, "konsumen": b.map(|b| sel(b, 3)).unwrap_or(""), "qty": b.map(|b| sel(b, 4)).unwrap_or(""), "picker": b.map(|b| sel(b, 11)).unwrap_or("") })
         })
         .collect();
     ok(json!({ "surat": surat, "item": item }))
@@ -433,6 +433,24 @@ pub async fn detail_sj(State(g): St, headers: HeaderMap, Path(sj): Path<String>)
 pub struct EditOrder {
     sj: String,
     orders: Vec<String>,
+    /// Picker untuk order yang ditambah. Kosong (klien lama) = salin dari order pertama.
+    #[serde(default)]
+    picker: Option<String>,
+}
+
+/// Picker yang ditulis untuk order baru hasil edit. Order lama tidak disentuh.
+fn picker_tambahan(pilihan: Option<&str>, salinan: impl FnOnce() -> String) -> Result<String, String> {
+    match pilihan {
+        Some(p) => {
+            let p = gabung_picker(p);
+            if picker_valid(&p) {
+                Ok(p)
+            } else {
+                Err(format!("Pilih picker untuk order yang ditambah (maks {MAKS_PICKER} nama, tiap nama maks 60 karakter)"))
+            }
+        }
+        None => Ok(salinan()),
+    }
 }
 
 fn selisih_edit(lama: &[String], baru: &[String]) -> Result<(Vec<String>, Vec<String>), String> {
@@ -473,7 +491,14 @@ pub async fn edit_order(State(g): St, headers: HeaderMap, Json(isi): Json<EditOr
         return Err(AppError::salah(format!("Nomor pesanan {o} sudah tercatat di data")));
     }
     let tanggal = baca_ymd(&s.tanggal).ok_or_else(|| AppError::internal(format!("tanggal {} tidak valid", s.sj)))?;
-    let picker = s.orders.iter().filter_map(|o| peta.get(o)).map(|&n| sel(&tabel[n - 1], 11).trim()).find(|p| !p.is_empty()).unwrap_or("-").to_string();
+    let picker = if tambah.is_empty() {
+        String::new()
+    } else {
+        picker_tambahan(isi.picker.as_deref(), || {
+            s.orders.iter().filter_map(|o| peta.get(o)).map(|&n| sel(&tabel[n - 1], 11).trim()).find(|p| !p.is_empty()).unwrap_or("-").to_string()
+        })
+        .map_err(AppError::salah)?
+    };
     let mut baris_hapus: Vec<usize> = hapus.iter().filter_map(|o| peta.get(o).copied()).collect();
     baris_hapus.sort_unstable_by(|a, b| b.cmp(a));
 
@@ -762,5 +787,14 @@ mod uji {
         assert!(!picker_valid(""));
         assert!(!picker_valid(&(0..11).map(|i| format!("P{i}")).collect::<Vec<_>>().join(", ")));
         assert!(!picker_valid(&"A".repeat(61)));
+    }
+
+    #[test]
+    fn picker_order_tambahan_edit() {
+        let salin = || "LAMA".to_string();
+        assert_eq!(picker_tambahan(Some(" muhsin ,juma"), salin), Ok("MUHSIN, JUMA".to_string()));
+        assert_eq!(picker_tambahan(None, salin), Ok("LAMA".to_string()));
+        assert!(picker_tambahan(Some(" , "), salin).is_err());
+        assert!(picker_tambahan(Some(&"A".repeat(61)), salin).is_err());
     }
 }

@@ -6,20 +6,38 @@ import { Modal } from "../components/TabelOrder";
 import { Pemuat, Tombol } from "../components/ui";
 import { api } from "../lib/api";
 import { segarkanData } from "../lib/data";
-import { labelTanggal } from "../lib/sla";
+import { labelTanggal, pecahPicker } from "../lib/sla";
 import type { SuratJalan } from "../lib/tipe";
 
-function EditOrder({ surat, onTutup, onSelesai }: { surat: SuratJalan; onTutup: () => void; onSelesai: () => void }) {
+function EditOrder({ surat, daftarPicker, onTutup, onSelesai }: { surat: SuratJalan; daftarPicker: string[]; onTutup: () => void; onSelesai: () => void }) {
   const [teks, setTeks] = useState(surat.orders.join("\n"));
+  const [picker, setPicker] = useState<string[]>([]);
   const [galat, setGalat] = useState("");
   const [kirim, setKirim] = useState(false);
   const orders = pecahOrder(teks);
+  const tambahan = orders.filter((o) => !surat.orders.includes(o));
+
+  useEffect(() => {
+    let batal = false;
+    api
+      .ambil<DetailSj>(`/api/admin/sj/${encodeURIComponent(surat.sj)}`)
+      .then((d) => {
+        const lama = pecahPicker(d.item.map((i) => i.picker ?? "").join(","));
+        if (!batal) setPicker((p) => (p.length ? p : lama));
+      })
+      .catch(() => {});
+    return () => {
+      batal = true;
+    };
+  }, [surat.sj]);
+
   const simpan = async () => {
     if (!orders.length) return setGalat("Minimal 1 nomor pesanan");
+    if (tambahan.length && !picker.length) return setGalat("Pilih picker untuk order yang ditambah");
     setKirim(true);
     setGalat("");
     try {
-      await api.kirimJson("/api/admin/sj-edit", { sj: surat.sj, orders });
+      await api.kirimJson("/api/admin/sj-edit", { sj: surat.sj, orders, picker: picker.join(", ") });
       onSelesai();
     } catch (e) {
       setGalat(e instanceof Error ? e.message : "Gagal menyimpan");
@@ -31,6 +49,11 @@ function EditOrder({ surat, onTutup, onSelesai }: { surat: SuratJalan; onTutup: 
     <Modal judul={`Edit nomor pesanan ${surat.sj}`} onTutup={onTutup}>
       <label htmlFor="edit-order" className="mb-1 block text-sm font-semibold">Nomor pesanan (satu per baris, {orders.length} order). Tambah baris untuk menambah, hapus baris untuk menghapus.</label>
       <textarea id="edit-order" value={teks} onChange={(e) => setTeks(e.target.value)} rows={Math.min(12, Math.max(4, orders.length + 2))} className="w-full rounded-[10px] border border-garis-tebal p-3 font-mono" />
+      <div className="mt-3 flex flex-col gap-1.5 text-sm font-semibold">
+        <label htmlFor="edit-picker">Picker untuk order yang ditambah{tambahan.length ? ` (${tambahan.length} order baru)` : ""}</label>
+        <PilihPicker id="edit-picker" daftar={daftarPicker} nilai={picker} onUbah={setPicker} />
+        <span className="text-xs font-medium text-redup">Order yang sudah ada tetap dengan picker-nya.</span>
+      </div>
       {galat && <p role="alert" className="mt-2 text-sm font-medium text-bahaya-teks">{galat}</p>}
       <div className="mt-4 flex justify-end gap-2">
         <Tombol onClick={onTutup}>Batal</Tombol>
@@ -79,7 +102,7 @@ function LencanaStatus({ status }: { status: string }) {
   return <span className={`whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-bold ${kelas}`}>{status}</span>;
 }
 
-function PilihPicker({ daftar, nilai, onUbah }: { daftar: string[]; nilai: string[]; onUbah: (v: string[]) => void }) {
+function PilihPicker({ id = "isian-picker", daftar, nilai, onUbah }: { id?: string; daftar: string[]; nilai: string[]; onUbah: (v: string[]) => void }) {
   const [cari, setCari] = useState("");
   const [buka, setBuka] = useState(false);
   const [aktif, setAktif] = useState(0);
@@ -120,10 +143,10 @@ function PilihPicker({ daftar, nilai, onUbah }: { daftar: string[]; nilai: strin
           </span>
         ))}
         <input
-          id="isian-picker"
+          id={id}
           role="combobox"
           aria-expanded={buka && saran.length > 0}
-          aria-controls="saran-picker"
+          aria-controls={`${id}-saran`}
           aria-autocomplete="list"
           className="min-w-40 flex-1 bg-transparent px-1 py-1 text-base text-teks uppercase outline-none"
           value={cari}
@@ -138,7 +161,7 @@ function PilihPicker({ daftar, nilai, onUbah }: { daftar: string[]; nilai: strin
         />
       </div>
       {buka && saran.length > 0 && (
-        <ul id="saran-picker" role="listbox" aria-multiselectable="true" className="absolute z-20 mt-1 max-h-60 w-full overflow-auto rounded-[10px] border border-garis-tebal bg-white py-1 text-base font-normal text-teks shadow-lg" data-lenis-prevent>
+        <ul id={`${id}-saran`} role="listbox" aria-multiselectable="true" className="absolute z-20 mt-1 max-h-60 w-full overflow-auto rounded-[10px] border border-garis-tebal bg-white py-1 text-base font-normal text-teks shadow-lg" data-lenis-prevent>
           {saran.map((n, i) => (
             <li key={n} role="option" aria-selected={false}>
               <button type="button" tabIndex={-1} className={`w-full cursor-pointer px-3 py-2 text-left ${i === aktif ? "bg-neutral-100" : ""} hover:bg-neutral-100`} onMouseDown={(e) => e.preventDefault()} onClick={() => tambah(n)}>{n}</button>
@@ -386,6 +409,7 @@ export default function InputOrder() {
       {edit && (
         <EditOrder
           surat={edit}
+          daftarPicker={daftarPicker}
           onTutup={() => setEdit(null)}
           onSelesai={() => {
             setEdit(null);

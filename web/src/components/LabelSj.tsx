@@ -4,7 +4,7 @@ import type { SuratJalan } from "../lib/tipe";
 
 export interface DetailSj {
   surat: SuratJalan;
-  item: { order: string; konsumen: string; qty: string }[];
+  item: { order: string; konsumen: string; qty: string; picker?: string }[];
 }
 
 export type Ukuran = "150" | "120";
