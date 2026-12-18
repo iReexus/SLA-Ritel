@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { flushSync } from "react-dom";
 import { Panel } from "../components/Bagian";
 import { AreaCetak, LembarSj, type DetailSj, type Ukuran } from "../components/LabelSj";
@@ -6,6 +6,7 @@ import { Modal } from "../components/TabelOrder";
 import { Pemuat, Tombol } from "../components/ui";
 import { api } from "../lib/api";
 import { segarkanData } from "../lib/data";
+import { useSegarOtomatis } from "../lib/segar";
 import { labelTanggal, pecahPicker } from "../lib/sla";
 import type { SuratJalan } from "../lib/tipe";
 
@@ -79,6 +80,28 @@ interface Duplikat {
   sj?: string;
   tanggal?: string;
   sprinter?: string;
+}
+
+/** Surat jalan yang baru disimpan dari halaman ini, ditampilkan sampai data server menyusul. */
+const UMUR_BARU = 30000;
+
+function urutanDari(sj: string): number {
+  const n = Number(sj.split("-").pop());
+  return Number.isFinite(n) ? n : 0;
+}
+
+function gabungBaru(d: Ringkas, baru: Map<string, { surat: SuratJalan; sampai: number }>): Ringkas {
+  const kini = Date.now();
+  const ada = new Set(d.riwayat.map((s) => s.sj));
+  for (const [sj, b] of baru) if (ada.has(sj) || b.sampai < kini) baru.delete(sj);
+  if (!baru.size) return d;
+  const tambahan = [...baru.values()].map((b) => b.surat);
+  return {
+    ...d,
+    menunggu: [...tambahan, ...d.menunggu.filter((s) => !baru.has(s.sj))],
+    riwayat: [...tambahan, ...d.riwayat],
+    urutan: Math.max(d.urutan, ...tambahan.map((s) => urutanDari(s.sj) + 1))
+  };
 }
 
 const HARI = ["MINGGU", "SENIN", "SELASA", "RABU", "KAMIS", "JUMAT", "SABTU"];
@@ -190,23 +213,20 @@ export default function InputOrder() {
   const [picker, setPicker] = useState<string[]>([]);
   const [daftarPicker, setDaftarPicker] = useState<string[]>([]);
   const jam = useJam();
+  const baru = useRef(new Map<string, { surat: SuratJalan; sampai: number }>());
 
-  const muat = useCallback(() => {
-    api
-      .ambil<Ringkas>("/api/admin/ringkas")
-      .then((d) => {
-        setData(d);
-        setGalat("");
-        setTanggal((t) => t || d.hariIni);
-      })
-      .catch((e: unknown) => setGalat(e instanceof Error ? e.message : "Gagal memuat"));
+  const muat = useCallback(async () => {
+    try {
+      const d = await api.ambil<Ringkas>("/api/admin/ringkas");
+      setData(gabungBaru(d, baru.current));
+      setGalat("");
+      setTanggal((t) => t || d.hariIni);
+    } catch (e: unknown) {
+      setGalat(e instanceof Error ? e.message : "Gagal memuat");
+    }
   }, []);
 
-  useEffect(() => {
-    muat();
-    const t = setInterval(() => !document.hidden && muat(), 60000);
-    return () => clearInterval(t);
-  }, [muat]);
+  useSegarOtomatis(muat);
 
 
   useEffect(() => {
@@ -247,8 +267,12 @@ export default function InputOrder() {
       setTeks("");
       setPicker([]);
       segarkanData();
-      muat();
       const surat = r.surat;
+      // Tampilkan langsung dari balasan simpan, tanpa menunggu muat ulang.
+      if (surat) {
+        baru.current.set(surat.sj, { surat, sampai: Date.now() + UMUR_BARU });
+        setData((d) => (d ? gabungBaru(d, baru.current) : d));
+      }
       if (surat && r.item) setPratinjau({ surat, item: r.item });
       api
         .kirimJson<{ item: DetailSj["item"]; kurang: string[] }>("/api/admin/order/ginee", { orders: surat?.orders ?? orders })
@@ -413,7 +437,7 @@ export default function InputOrder() {
           onTutup={() => setEdit(null)}
           onSelesai={() => {
             setEdit(null);
-            muat();
+            void muat();
             segarkanData();
           }}
         />

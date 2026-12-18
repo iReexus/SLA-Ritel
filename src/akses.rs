@@ -141,7 +141,7 @@ pub async fn ganti_pin_viewer(State(g): St, headers: HeaderMap, Json(isi): Json<
 }
 
 pub async fn nama_sprinter(State(g): St) -> Hasil<Json<serde_json::Value>> {
-    let nama: Vec<String> = g.sprinter().await?.into_iter().filter(|s| s.aktif).map(|s| s.nama).collect();
+    let nama: Vec<String> = g.papan().await?.sprinter.iter().filter(|s| s.aktif).map(|s| s.nama.clone()).collect();
     ok(nama)
 }
 
@@ -172,6 +172,7 @@ pub async fn masuk_sprinter(State(g): St, Json(isi): Json<MasukSprinter>) -> Has
         tulis.push((rentang(TAB_SPRINTER, &format!("B{}", sprinter.baris)), vec![vec![json!(hash_pin(&g.cfg.pin_pepper, &nama, pin))]]));
     }
     g.sheets.tulis_banyak(tulis).await?;
+    g.buang_papan();
     g.catat(&nama, "LOGIN_SPRINTER", "", "", "Login dari HP").await;
     let token = buat_token(&g.cfg.session_secret, "sprinter", &nama, UMUR_SPRINTER);
     Ok(dengan_cookie(ok(json!({ "nama": nama }))?, cookie(COOKIE_SPRINTER, &token, UMUR_SPRINTER, g.cfg.aman)))

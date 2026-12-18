@@ -51,6 +51,7 @@ pub fn router() -> Result<Router, String> {
         .route("/api/sprinter/riwayat", get(order::riwayat))
         .route("/api/sprinter/sampai", post(order::sampai_toko))
         .route("/api/sprinter/kembali", post(order::sampai_gudang))
+        .route("/api/sprinter/ginee", post(order::ginee_sprinter))
         .fallback(|| async { AppError::tidak_ada("Endpoint tidak ada") })
         .layer(axum::middleware::map_response(|mut res: axum::response::Response| async move {
             res.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
