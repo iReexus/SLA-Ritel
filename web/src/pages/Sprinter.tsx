@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { PilihPeriode } from "../components/Periode";
 import { Muncul, Tombol } from "../components/ui";
 import { api, GalatApi } from "../lib/api";
 import { periodeBawaan, saringan, type InfoBulan, type Periode } from "../lib/data";
+import { useSegarOtomatis } from "../lib/segar";
 import { fmtAngka, labelTanggal } from "../lib/sla";
 
 interface Tugas {
@@ -35,6 +36,33 @@ interface DataRiwayat {
 }
 
 type Layar = "tugas" | "riwayat";
+
+/** Perubahan yang sudah ditampilkan di HP sebelum/tanpa menunggu data server terbaru. */
+interface Timpa {
+  aksi: "tiba" | "kembali";
+  jam: string;
+  sampai: number;
+}
+
+/** Berapa lama perubahan lokal tetap ditampilkan bila data server belum menyusul. */
+const UMUR_TIMPA = 30000;
+
+function terapkanTimpa(d: DataTugas, timpa: Map<string, Timpa>): DataTugas {
+  const kini = Date.now();
+  for (const [sj, t] of timpa) {
+    const server = d.tugas.find((x) => x.sj === sj);
+    const tersusul = t.aksi === "kembali" ? !server : server?.status === "arrived";
+    if (t.sampai < kini || tersusul) timpa.delete(sj);
+  }
+  if (!timpa.size) return d;
+  const tugas = d.tugas
+    .filter((x) => timpa.get(x.sj)?.aksi !== "kembali")
+    .map((x) => {
+      const t = timpa.get(x.sj);
+      return t?.aksi === "tiba" ? { ...x, status: "arrived" as const, tiba: t.jam } : x;
+    });
+  return { ...d, tugas };
+}
 
 const TAB: { nilai: Layar; label: string }[] = [
   { nilai: "tugas", label: "Tugas" },
@@ -200,36 +228,31 @@ export default function Sprinter() {
   const [riwayat, setRiwayat] = useState<RiwayatSj[] | null>(null);
   const [galatRiwayat, setGalatRiwayat] = useState("");
   const [periode, setPeriode] = useState<Periode | null>(null);
+  const [pesan, setPesan] = useState("");
+  const timpa = useRef(new Map<string, Timpa>());
+  // Naik setiap kali tombol ditekan; hasil polling yang dimulai sebelumnya dibuang.
+  const versiUbah = useRef(0);
 
-  const muat = useCallback(() => {
-    api
-      .ambil<DataTugas>("/api/sprinter/tugas")
-      .then((d) => {
-        setData(d);
-        setTamu(false);
-        setGalat("");
-        setDiperbarui(jamLokal().slice(0, 5));
-      })
-      .catch((e: unknown) => {
-        if (e instanceof GalatApi && e.status === 401) setTamu(true);
-        else setGalat(e instanceof Error ? e.message : "Gagal memuat");
-      });
+  const muat = useCallback(async () => {
+    const versi = versiUbah.current;
+    try {
+      const d = await api.ambil<DataTugas>("/api/sprinter/tugas");
+      if (versi !== versiUbah.current) return;
+      setData(terapkanTimpa(d, timpa.current));
+      setTamu(false);
+      setGalat("");
+      setDiperbarui(jamLokal().slice(0, 5));
+    } catch (e: unknown) {
+      if (e instanceof GalatApi && e.status === 401) setTamu(true);
+      else setGalat(e instanceof Error ? e.message : "Gagal memuat");
+    }
   }, []);
 
-  useEffect(() => {
-    muat();
-    const t = setInterval(() => !document.hidden && muat(), 60000);
-    const lihat = () => !document.hidden && muat();
-    document.addEventListener("visibilitychange", lihat);
-    return () => {
-      clearInterval(t);
-      document.removeEventListener("visibilitychange", lihat);
-    };
-  }, [muat]);
+  useSegarOtomatis(muat, !tamu);
 
   const muatRiwayat = useCallback(() => {
     setGalatRiwayat("");
-    api
+    return api
       .ambil<DataRiwayat>("/api/sprinter/riwayat")
       .then((d) => {
         setRiwayat(d.riwayat);
@@ -243,7 +266,7 @@ export default function Sprinter() {
   }, []);
 
   useEffect(() => {
-    if (layar === "riwayat") muatRiwayat();
+    if (layar === "riwayat") void muatRiwayat();
   }, [layar, muatRiwayat]);
 
   const daftar = useMemo<InfoBulan[]>(() => {
@@ -275,12 +298,25 @@ export default function Sprinter() {
     return [...peta.entries()].sort((a, b) => b[0].localeCompare(a[0]));
   }, [tersaring]);
 
+  const ubahLokal = (sj: string, t: Timpa | null) => {
+    versiUbah.current += 1;
+    if (t) timpa.current.set(sj, t);
+    else timpa.current.delete(sj);
+    setData((d) => (d ? terapkanTimpa(d, timpa.current) : d));
+  };
+
   const sampai = async (t: Tugas) => {
     setSibuk(t.sj);
+    setGalat("");
+    setPesan("");
+    // Kartu langsung pindah ke "Di toko"; tombol Sampai Gudang menunggu server.
+    ubahLokal(t.sj, { aksi: "tiba", jam: jamLokal(), sampai: Date.now() + UMUR_TIMPA });
     try {
-      await api.kirimJson("/api/sprinter/sampai", { sj: t.sj });
-      muat();
+      const r = await api.kirimJson<{ sudah: boolean; jam: string }>("/api/sprinter/sampai", { sj: t.sj });
+      ubahLokal(t.sj, { aksi: "tiba", jam: r.jam || jamLokal(), sampai: Date.now() + UMUR_TIMPA });
+      setPesan(`${t.sj} tersimpan sampai toko jam ${jamPendek(r.jam)}.`);
     } catch (e) {
+      ubahLokal(t.sj, null);
       setGalat(e instanceof Error ? e.message : "Gagal menyimpan");
     } finally {
       setSibuk("");
@@ -288,11 +324,21 @@ export default function Sprinter() {
   };
 
   const sampaiGudang = async (t: Tugas) => {
+    const jam = jamLokal();
     setSibuk(t.sj);
+    setGalat("");
+    setPesan(`Menyimpan ${t.sj} sampai gudang...`);
+    // Kartu langsung hilang dari daftar tugas; kembali lagi bila simpan gagal.
+    ubahLokal(t.sj, { aksi: "kembali", jam, sampai: Date.now() + UMUR_TIMPA });
     try {
-      await api.kirimJson("/api/sprinter/kembali", { sj: t.sj, jam: jamLokal() });
-      muat();
+      const r = await api.kirimJson<{ sudah: boolean; jam: string }>("/api/sprinter/kembali", { sj: t.sj, jam, gineeTerpisah: true });
+      ubahLokal(t.sj, { aksi: "kembali", jam: r.jam || jam, sampai: Date.now() + UMUR_TIMPA });
+      setPesan(`${t.sj} selesai, sampai gudang jam ${jamPendek(r.jam || jam)}.`);
+      if (!r.sudah) api.kirimLatar("/api/sprinter/ginee", { sj: t.sj });
+      if (riwayat) void muatRiwayat();
     } catch (e) {
+      ubahLokal(t.sj, null);
+      setPesan("");
       setGalat(e instanceof Error ? e.message : "Gagal menyimpan");
     } finally {
       setSibuk("");
@@ -309,11 +355,11 @@ export default function Sprinter() {
   };
 
   const segarkan = () => {
-    if (layar === "riwayat") muatRiwayat();
-    else muat();
+    if (layar === "riwayat") void muatRiwayat();
+    else void muat();
   };
 
-  if (tamu) return <Masuk onMasuk={muat} />;
+  if (tamu) return <Masuk onMasuk={() => void muat()} />;
 
   const tugas = data?.tugas ?? [];
   const diJalan = tugas.filter((t) => t.status === "waiting").length;
@@ -334,7 +380,7 @@ export default function Sprinter() {
             <button type="button" onClick={segarkan} aria-label={layar === "riwayat" ? "Segarkan riwayat" : "Segarkan tugas"} className="grid size-11 cursor-pointer place-items-center rounded-full bg-white/10 hover:bg-white/20"><Ikon d={IKON.segar} /></button>
             <button type="button" onClick={keluar} aria-label="Keluar" className="grid size-11 cursor-pointer place-items-center rounded-full bg-white/10 hover:bg-white/20"><Ikon d={IKON.keluar} /></button>
           </div>
-          <p className="mt-4 text-xs text-white/60">{diperbarui ? `Diperbarui ${diperbarui} WIB · otomatis tiap 1 menit` : "Memuat tugas..."}</p>
+          <p className="mt-4 text-xs text-white/60">{diperbarui ? `Diperbarui ${diperbarui} WIB · otomatis tiap 10 detik` : "Memuat tugas..."}</p>
           <div role="tablist" aria-label="Halaman sprinter" className="mt-4 grid grid-cols-2 gap-1 rounded-xl bg-white/10 p-1">
             {TAB.map((t) => (
               <button key={t.nilai} type="button" role="tab" aria-selected={layar === t.nilai} onClick={() => setLayar(t.nilai)} className={`min-h-10 cursor-pointer rounded-lg text-sm font-semibold transition-colors duration-150 ${layar === t.nilai ? "bg-white text-teks shadow-sm" : "text-white/70 hover:bg-white/10 hover:text-white"}`}>{t.label}</button>
@@ -404,6 +450,7 @@ export default function Sprinter() {
               <div><p className="font-mono text-2xl font-bold">{totalOrder}</p><p className="text-xs text-redup">Total order</p></div>
             </section>
             {galat && <p role="alert" className="rounded-xl border border-[#f1b8b4] bg-bahaya-muda px-4 py-3 text-sm font-medium text-bahaya-teks">{galat}</p>}
+            {pesan && !galat && <p role="status" className="rounded-xl border border-[#a7d7b5] bg-ok-muda px-4 py-3 text-sm font-medium text-ok-teks">{pesan}</p>}
             {!data && !galat && <p className="py-8 text-center text-redup">Memuat tugas...</p>}
             {data && tugas.length === 0 && (
               <div className="rounded-2xl border border-dashed border-garis-tebal bg-white px-6 py-12 text-center">

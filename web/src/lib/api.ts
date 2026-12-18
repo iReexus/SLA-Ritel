@@ -31,7 +31,11 @@ export const api = {
   ambil: <T>(url: string) => kirim<T>(url),
   kirimJson: <T>(url: string, badan: unknown) =>
     kirim<T>(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(badan) }),
-  unggah: <T>(url: string, form: FormData) => kirim<T>(url, { method: "POST", body: form })
+  unggah: <T>(url: string, form: FormData) => kirim<T>(url, { method: "POST", body: form }),
+  /** Kirim di latar belakang; tetap terkirim walau halaman ditutup (keepalive). Hasil diabaikan. */
+  kirimLatar: (url: string, badan: unknown) => {
+    fetch(url, { method: "POST", credentials: "same-origin", keepalive: true, headers: { "content-type": "application/json" }, body: JSON.stringify(badan) }).catch(() => null);
+  }
 };
 
 export function query(params: Record<string, string | undefined>): string {

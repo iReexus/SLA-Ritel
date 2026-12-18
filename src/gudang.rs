@@ -2,7 +2,7 @@ use std::{
     collections::HashMap,
     sync::{
         Arc,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
     time::{Duration, Instant},
 };
@@ -33,6 +33,19 @@ pub const MENUNGGU: &str = "Menunggu Sampai";
 
 type Tabel = Arc<Vec<Vec<String>>>;
 type Simpanan = Mutex<Option<(Instant, Tabel)>>;
+pub type PetaSistem = HashMap<String, (usize, String)>;
+
+/// Umur cache papan (surat jalan + sprinter + _Sistem). Banyak HP sprinter dan
+/// halaman Input Order polling tiap beberapa detik; cache ini membuat semua
+/// polling di satu instance cukup 1 request baca ke Google Sheets per 4 detik.
+const UMUR_PAPAN: Duration = Duration::from_secs(4);
+
+/// Potret tab kecil yang sering dibaca bersama, diambil dengan satu batchGet.
+pub struct Papan {
+    pub surat: Vec<SuratJalan>,
+    pub sprinter: Vec<Sprinter>,
+    pub sistem: PetaSistem,
+}
 
 pub struct Gudang {
     pub cfg: Config,
@@ -40,6 +53,11 @@ pub struct Gudang {
     pub kunci_tulis: Mutex<()>,
     sla: Simpanan,
     sku: Simpanan,
+    /// (waktu baca, generasi saat baca dimulai, papan).
+    papan: Mutex<Option<(Instant, u64, Arc<Papan>)>>,
+    /// Naik setiap kali ada penulisan. Cache hanya berlaku bila generasinya sama,
+    /// jadi hasil baca yang dimulai sebelum penulisan tidak dipakai lagi.
+    generasi_papan: AtomicU64,
     sistem_siap: AtomicBool,
 }
 
@@ -101,6 +119,8 @@ impl Gudang {
             kunci_tulis: Mutex::new(()),
             sla: Mutex::new(None),
             sku: Mutex::new(None),
+            papan: Mutex::new(None),
+            generasi_papan: AtomicU64::new(0),
             sistem_siap: AtomicBool::new(false),
         })
     }
@@ -134,68 +154,61 @@ impl Gudang {
     }
 
     pub async fn surat_jalan(&self) -> Hasil<Vec<SuratJalan>> {
-        let baris = self.sheets.get(&rentang(TAB_SJ, "A2:J")).await?;
-        let mut daftar: Vec<SuratJalan> = baris
-            .iter()
-            .enumerate()
-            .filter(|(_, b)| !sel(b, 0).is_empty())
-            .map(|(i, b)| {
-                let orders: Vec<String> = sel(b, 4).split([',', ';', ' ', '\n']).map(normal_order).filter(|o| !o.is_empty()).collect();
-                SuratJalan {
-                    baris: i + 2,
-                    sj: sel(b, 0).into(),
-                    tanggal: sel(b, 1).into(),
-                    keluar: sel(b, 2).into(),
-                    sprinter: sel(b, 3).to_uppercase(),
-                    jumlah: sel(b, 5).parse().unwrap_or(orders.len()),
-                    orders,
-                    status: status_log(sel(b, 6), sel(b, 7), sel(b, 8)),
-                    tiba: sel(b, 7).into(),
-                    kembali: sel(b, 8).into(),
-                    dibuat: sel(b, 9).into(),
-                }
-            })
-            .collect();
-        daftar.sort_by(|a, b| b.dibuat.cmp(&a.dibuat).then_with(|| b.sj.cmp(&a.sj)));
-        Ok(daftar)
+        Ok(urai_sj(&self.sheets.get(&rentang(TAB_SJ, "A2:J")).await?))
     }
 
     pub async fn sprinter(&self) -> Hasil<Vec<Sprinter>> {
-        let baris = self.sheets.get(&rentang(TAB_SPRINTER, "A2:E")).await?;
-        Ok(baris
-            .iter()
-            .enumerate()
-            .filter(|(_, b)| !sel(b, 0).is_empty())
-            .map(|(i, b)| Sprinter {
-                baris: i + 2,
-                nama: sel(b, 0).to_uppercase(),
-                pin: sel(b, 1).into(),
-                aktif: !sel(b, 2).eq_ignore_ascii_case("tidak"),
-                hp: sel(b, 3).into(),
-                login: sel(b, 4).into(),
-            })
-            .collect())
+        Ok(urai_sprinter(&self.sheets.get(&rentang(TAB_SPRINTER, "A2:E")).await?))
+    }
+
+    /// Papan dari cache (maks 4 detik). Untuk bacaan saja: polling, daftar tugas, ringkasan.
+    pub async fn papan(&self) -> Hasil<Arc<Papan>> {
+        let mut isi = self.papan.lock().await;
+        let generasi = self.generasi_papan.load(Ordering::Acquire);
+        if let Some((waktu, gen_simpan, papan)) = isi.as_ref()
+            && *gen_simpan == generasi
+            && waktu.elapsed() < UMUR_PAPAN
+        {
+            return Ok(papan.clone());
+        }
+        let (papan, _) = self.baca_papan(&[]).await?;
+        *isi = Some((Instant::now(), generasi, papan.clone()));
+        Ok(papan)
+    }
+
+    /// Papan segar langsung dari sheet, ditambah rentang lain dalam request yang sama.
+    /// Dipakai sebelum menulis. Hasilnya juga mengisi cache.
+    pub async fn papan_segar(&self, tambahan: &[String]) -> Hasil<(Arc<Papan>, Vec<Vec<Vec<String>>>)> {
+        let generasi = self.generasi_papan.load(Ordering::Acquire);
+        let (papan, ekstra) = self.baca_papan(tambahan).await?;
+        // Jangan menunggu polling yang sedang membaca; cukup lewati pengisian cache.
+        if let Ok(mut isi) = self.papan.try_lock() {
+            *isi = Some((Instant::now(), generasi, papan.clone()));
+        }
+        Ok((papan, ekstra))
+    }
+
+    async fn baca_papan(&self, tambahan: &[String]) -> Hasil<(Arc<Papan>, Vec<Vec<Vec<String>>>)> {
+        self.siapkan_sistem().await?;
+        let mut daftar = vec![rentang(TAB_SJ, "A2:J"), rentang(TAB_SPRINTER, "A2:E"), rentang(TAB_SISTEM, "A2:B")];
+        daftar.extend_from_slice(tambahan);
+        let mut hasil = self.sheets.get_banyak(&daftar).await?.into_iter();
+        let mut ambil = || hasil.next().unwrap_or_default();
+        let papan = Papan { surat: urai_sj(&ambil()), sprinter: urai_sprinter(&ambil()), sistem: urai_sistem(&ambil()) };
+        Ok((Arc::new(papan), hasil.collect()))
+    }
+
+    /// Buang cache papan setelah menulis ke Log_SuratJalan, Master_Sprinter atau _Sistem.
+    pub fn buang_papan(&self) {
+        self.generasi_papan.fetch_add(1, Ordering::AcqRel);
     }
 
     pub async fn sprinter_aktif(&self, nama: &str) -> Hasil<Sprinter> {
-        self.sprinter()
-            .await?
-            .into_iter()
-            .find(|s| s.nama == nama && s.aktif)
-            .ok_or_else(|| AppError::belum_login("Akun sprinter tidak aktif. Hubungi admin."))
+        aktif_di(&self.papan().await?.sprinter, nama)
     }
 
     pub async fn baris_order(&self) -> Hasil<HashMap<String, usize>> {
-        let kolom = self.sheets.get(&rentang(TAB_SLA, "C1:C")).await?;
-        Ok(kolom
-            .iter()
-            .enumerate()
-            .skip(1)
-            .filter_map(|(i, b)| {
-                let o = normal_order(sel(b, 0));
-                (!o.is_empty()).then_some((o, i + 1))
-            })
-            .collect())
+        Ok(peta_baris_order(&self.sheets.get(&rentang(TAB_SLA, "C1:C")).await?))
     }
 
     pub async fn catat(&self, aktor: &str, aksi: &str, sj: &str, orders: &str, detail: &str) {
@@ -221,13 +234,7 @@ impl Gudang {
 
     pub async fn sistem(&self) -> Hasil<HashMap<String, (usize, String)>> {
         self.siapkan_sistem().await?;
-        let baris = self.sheets.get(&rentang(TAB_SISTEM, "A2:B")).await?;
-        Ok(baris
-            .iter()
-            .enumerate()
-            .filter(|(_, b)| !sel(b, 0).is_empty())
-            .map(|(i, b)| (sel(b, 0).to_string(), (i + 2, sel(b, 1).to_string())))
-            .collect())
+        Ok(urai_sistem(&self.sheets.get(&rentang(TAB_SISTEM, "A2:B")).await?))
     }
 
     pub async fn simpan_sistem(&self, pasangan: &[(String, String)]) -> Hasil<()> {
@@ -244,6 +251,7 @@ impl Gudang {
         if !baru.is_empty() {
             self.sheets.tambah(&rentang(TAB_SISTEM, "A:B"), baru).await?;
         }
+        self.buang_papan();
         Ok(())
     }
 
@@ -289,6 +297,77 @@ impl Gudang {
         }
         Ok(tab_info.id)
     }
+}
+
+/// Baris Log_SuratJalan (mulai A2) jadi daftar surat jalan, terbaru dulu.
+pub fn urai_sj(baris: &[Vec<String>]) -> Vec<SuratJalan> {
+    let mut daftar: Vec<SuratJalan> = baris
+        .iter()
+        .enumerate()
+        .filter(|(_, b)| !sel(b, 0).is_empty())
+        .map(|(i, b)| {
+            let orders: Vec<String> = sel(b, 4).split([',', ';', ' ', '\n']).map(normal_order).filter(|o| !o.is_empty()).collect();
+            SuratJalan {
+                baris: i + 2,
+                sj: sel(b, 0).into(),
+                tanggal: sel(b, 1).into(),
+                keluar: sel(b, 2).into(),
+                sprinter: sel(b, 3).to_uppercase(),
+                jumlah: sel(b, 5).parse().unwrap_or(orders.len()),
+                orders,
+                status: status_log(sel(b, 6), sel(b, 7), sel(b, 8)),
+                tiba: sel(b, 7).into(),
+                kembali: sel(b, 8).into(),
+                dibuat: sel(b, 9).into(),
+            }
+        })
+        .collect();
+    daftar.sort_by(|a, b| b.dibuat.cmp(&a.dibuat).then_with(|| b.sj.cmp(&a.sj)));
+    daftar
+}
+
+/// Baris Master_Sprinter (mulai A2).
+pub fn urai_sprinter(baris: &[Vec<String>]) -> Vec<Sprinter> {
+    baris
+        .iter()
+        .enumerate()
+        .filter(|(_, b)| !sel(b, 0).is_empty())
+        .map(|(i, b)| Sprinter {
+            baris: i + 2,
+            nama: sel(b, 0).to_uppercase(),
+            pin: sel(b, 1).into(),
+            aktif: !sel(b, 2).eq_ignore_ascii_case("tidak"),
+            hp: sel(b, 3).into(),
+            login: sel(b, 4).into(),
+        })
+        .collect()
+}
+
+/// Baris _Sistem (mulai A2): kunci -> (nomor baris, nilai).
+pub fn urai_sistem(baris: &[Vec<String>]) -> PetaSistem {
+    baris
+        .iter()
+        .enumerate()
+        .filter(|(_, b)| !sel(b, 0).is_empty())
+        .map(|(i, b)| (sel(b, 0).to_string(), (i + 2, sel(b, 1).to_string())))
+        .collect()
+}
+
+/// Kolom C "data sla" (mulai C1, baris 1 = header): nomor order -> nomor baris.
+pub fn peta_baris_order(kolom: &[Vec<String>]) -> HashMap<String, usize> {
+    kolom
+        .iter()
+        .enumerate()
+        .skip(1)
+        .filter_map(|(i, b)| {
+            let o = normal_order(sel(b, 0));
+            (!o.is_empty()).then_some((o, i + 1))
+        })
+        .collect()
+}
+
+pub fn aktif_di(daftar: &[Sprinter], nama: &str) -> Hasil<Sprinter> {
+    daftar.iter().find(|s| s.nama == nama && s.aktif).cloned().ok_or_else(|| AppError::belum_login("Akun sprinter tidak aktif. Hubungi admin."))
 }
 
 pub fn salin_format(sheet_id: i64, sumber: usize, mulai: usize, akhir: usize, kolom: usize) -> Value {
