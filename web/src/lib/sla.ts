@@ -46,6 +46,19 @@ const KOLOM: [keyof Rekaman | "jamKe", string, number][] = [
   ["sj", "no surat jalan", 20]
 ];
 
+/** Pemisah nama saat satu order dikerjakan beberapa picker (sama dengan backend). */
+export const PEMISAH_PICKER = ", ";
+
+/** Pecah isi kolom picker jadi daftar nama. Data lama berisi satu nama tetap jadi satu nama. */
+export function pecahPicker(teks: string): string[] {
+  const hasil: string[] = [];
+  for (const n of teks.split(",")) {
+    const nama = n.trim().replace(/\s+/g, " ").toUpperCase();
+    if (nama && nama !== "-" && !hasil.includes(nama)) hasil.push(nama);
+  }
+  return hasil;
+}
+
 export function petaKolom(header: string[]): Record<string, number> {
   const kecil = header.map((h) => h.trim().toLowerCase());
   const peta: Record<string, number> = {};
@@ -94,7 +107,7 @@ export function ubahBaris(baris: string[], peta: Record<string, number>): Rekama
     jamKeluar: s("jamKeluar"),
     sprinter: s("sprinter").toUpperCase(),
     jamSampai: s("jamSampai"),
-    picker: s("picker").toUpperCase() || "-",
+    picker: pecahPicker(s("picker")).join(PEMISAH_PICKER) || "-",
     proses: angka(s("proses")),
     tunggu: angka(s("tunggu")),
     antar: angka(s("antar")),

@@ -171,6 +171,28 @@ pub async fn ringkas(State(g): St, headers: HeaderMap) -> Hasil<Json<Value>> {
     }))
 }
 
+/// Pemisah nama di kolom picker saat satu order dikerjakan beberapa picker.
+/// Nama picker di Master_Picker tidak boleh berisi koma, jadi aman dipakai.
+const PEMISAH_PICKER: &str = ", ";
+const MAKS_PICKER: usize = 10;
+
+/// Rapikan isi picker: pecah di koma, rapikan spasi, huruf besar, buang ganda,
+/// lalu gabung lagi dengan ", ". Satu nama tetap tersimpan apa adanya.
+fn gabung_picker(isi: &str) -> String {
+    let mut nama: Vec<String> = Vec::new();
+    for n in isi.split(',').map(|n| n.split_whitespace().collect::<Vec<_>>().join(" ").to_uppercase()) {
+        if !n.is_empty() && !nama.contains(&n) {
+            nama.push(n);
+        }
+    }
+    nama.join(PEMISAH_PICKER)
+}
+
+fn picker_valid(gabungan: &str) -> bool {
+    let nama: Vec<&str> = gabungan.split(PEMISAH_PICKER).collect();
+    !gabungan.is_empty() && nama.len() <= MAKS_PICKER && nama.iter().all(|n| n.chars().count() <= 60)
+}
+
 #[derive(Deserialize)]
 pub struct KirimOrder {
     tanggal: String,
@@ -191,11 +213,11 @@ pub async fn kirim_order(State(g): St, headers: HeaderMap, Json(isi): Json<Kirim
         .orders
         .iter()
         .zip(&isi.picker)
-        .map(|(o, p)| (normal_order(o), p.split_whitespace().collect::<Vec<_>>().join(" ").to_uppercase()))
+        .map(|(o, p)| (normal_order(o), gabung_picker(p)))
         .filter(|(o, _)| !o.is_empty())
         .unzip();
-    if picker.iter().any(|p| p.is_empty() || p.chars().count() > 60) {
-        return Err(AppError::salah("Picker wajib diisi untuk setiap order (maks 60 karakter)"));
+    if picker.iter().any(|p| !picker_valid(p)) {
+        return Err(AppError::salah(format!("Picker wajib diisi untuk setiap order (maks {MAKS_PICKER} nama, tiap nama maks 60 karakter)")));
     }
     if orders.is_empty() {
         return Err(AppError::salah("Belum ada nomor pesanan"));
@@ -729,5 +751,16 @@ mod uji {
         assert_eq!(nilai_order("260801123"), json!(260801123u64));
         assert_eq!(nilai_order("0123"), json!("0123"));
         assert_eq!(nilai_order("1234567890123456"), json!("1234567890123456"));
+    }
+
+    #[test]
+    fn picker_banyak_nama() {
+        assert_eq!(gabung_picker("  aditya ragil  saputra "), "ADITYA RAGIL SAPUTRA");
+        assert_eq!(gabung_picker("Muhsin, juma ,MUHSIN,, "), "MUHSIN, JUMA");
+        assert_eq!(gabung_picker(" , "), "");
+        assert!(picker_valid("MUHSIN, JUMA"));
+        assert!(!picker_valid(""));
+        assert!(!picker_valid(&(0..11).map(|i| format!("P{i}")).collect::<Vec<_>>().join(", ")));
+        assert!(!picker_valid(&"A".repeat(61)));
     }
 }

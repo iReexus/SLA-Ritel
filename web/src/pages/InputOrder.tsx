@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type KeyboardEvent } from "react";
 import { flushSync } from "react-dom";
 import { Panel } from "../components/Bagian";
 import { AreaCetak, LembarSj, type DetailSj, type Ukuran } from "../components/LabelSj";
@@ -79,6 +79,77 @@ function LencanaStatus({ status }: { status: string }) {
   return <span className={`whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-bold ${kelas}`}>{status}</span>;
 }
 
+function PilihPicker({ daftar, nilai, onUbah }: { daftar: string[]; nilai: string[]; onUbah: (v: string[]) => void }) {
+  const [cari, setCari] = useState("");
+  const [buka, setBuka] = useState(false);
+  const [aktif, setAktif] = useState(0);
+  const q = cari.trim().replace(/\s+/g, " ").toUpperCase();
+  const saran = daftar.filter((n) => !nilai.includes(n) && (!q || n.includes(q))).slice(0, 50);
+  const tambah = (nama: string) => {
+    const n = nama.trim().replace(/[\s,]+/g, " ").toUpperCase();
+    if (n && !nilai.includes(n)) onUbah([...nilai, n]);
+    setCari("");
+    setAktif(0);
+  };
+  const hapus = (nama: string) => onUbah(nilai.filter((n) => n !== nama));
+  const tekan = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      setBuka(true);
+      setAktif((i) => Math.max(0, Math.min(i + 1, saran.length - 1)));
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      setAktif((i) => Math.max(i - 1, 0));
+    } else if (e.key === "Enter" || e.key === ",") {
+      e.preventDefault();
+      if (buka && saran[aktif]) tambah(saran[aktif]);
+      else if (q) tambah(q);
+    } else if (e.key === "Backspace" && !cari && nilai.length) {
+      hapus(nilai[nilai.length - 1]);
+    } else if (e.key === "Escape") {
+      setBuka(false);
+    }
+  };
+  return (
+    <div className="relative" onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setBuka(false)}>
+      <div className="flex min-h-11 w-full flex-wrap items-center gap-1.5 rounded-[10px] border border-garis-tebal bg-white px-2 py-1.5 focus-within:border-teks">
+        {nilai.map((n) => (
+          <span key={n} className="flex items-center gap-1 rounded-full bg-neutral-100 py-0.5 pl-2.5 pr-1 text-sm font-semibold text-teks">
+            {n}
+            <button type="button" aria-label={`Hapus ${n}`} className="grid size-6 cursor-pointer place-items-center rounded-full text-redup hover:bg-neutral-200 hover:text-teks" onClick={() => hapus(n)}>×</button>
+          </span>
+        ))}
+        <input
+          id="isian-picker"
+          role="combobox"
+          aria-expanded={buka && saran.length > 0}
+          aria-controls="saran-picker"
+          aria-autocomplete="list"
+          className="min-w-40 flex-1 bg-transparent px-1 py-1 text-base text-teks uppercase outline-none"
+          value={cari}
+          onChange={(e) => {
+            setCari(e.target.value);
+            setBuka(true);
+            setAktif(0);
+          }}
+          onFocus={() => setBuka(true)}
+          onKeyDown={tekan}
+          placeholder={nilai.length ? "Tambah picker lain" : "Pilih satu atau beberapa picker"}
+        />
+      </div>
+      {buka && saran.length > 0 && (
+        <ul id="saran-picker" role="listbox" aria-multiselectable="true" className="absolute z-20 mt-1 max-h-60 w-full overflow-auto rounded-[10px] border border-garis-tebal bg-white py-1 text-base font-normal text-teks shadow-lg" data-lenis-prevent>
+          {saran.map((n, i) => (
+            <li key={n} role="option" aria-selected={false}>
+              <button type="button" tabIndex={-1} className={`w-full cursor-pointer px-3 py-2 text-left ${i === aktif ? "bg-neutral-100" : ""} hover:bg-neutral-100`} onMouseDown={(e) => e.preventDefault()} onClick={() => tambah(n)}>{n}</button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 export default function InputOrder() {
   const [data, setData] = useState<Ringkas | null>(null);
   const [galat, setGalat] = useState("");
@@ -93,7 +164,7 @@ export default function InputOrder() {
   const ukuran: Ukuran = "120";
   const [cari, setCari] = useState("");
   const [edit, setEdit] = useState<SuratJalan | null>(null);
-  const [picker, setPicker] = useState("");
+  const [picker, setPicker] = useState<string[]>([]);
   const [daftarPicker, setDaftarPicker] = useState<string[]>([]);
   const jam = useJam();
 
@@ -125,7 +196,7 @@ export default function InputOrder() {
   const hari = tanggal ? HARI[new Date(`${tanggal}T00:00:00`).getDay()] : "";
   const sjBerikut = data && tanggal ? `SJ-RTL-${tanggal.slice(2, 4)}${tanggal.slice(5, 7)}${tanggal.slice(8, 10)}-${String(data.urutan).padStart(3, "0")}` : "";
   const aktif = data?.sprinter.filter((s) => s.aktif) ?? [];
-  const bisaKirim = !kirim && orders.length > 0 && orders.length <= 100 && !tidakValid.length && !ganda.length && !!sprinter && !!tanggal && !!picker.trim();
+  const bisaKirim = !kirim && orders.length > 0 && orders.length <= 100 && !tidakValid.length && !ganda.length && !!sprinter && !!tanggal && picker.length > 0;
 
   const ambilDetail = (sj: string) => api.ambil<DetailSj>(`/api/admin/sj/${encodeURIComponent(sj)}`);
 
@@ -142,7 +213,7 @@ export default function InputOrder() {
     setHasil(null);
     setDuplikat([]);
     try {
-      const r = await api.kirimJson<{ sj?: string; keluar?: string; jumlah?: number; duplikat?: Duplikat[] } & Partial<DetailSj>>("/api/admin/order", { tanggal, sprinter, orders, picker: orders.map(() => picker.trim()) });
+      const r = await api.kirimJson<{ sj?: string; keluar?: string; jumlah?: number; duplikat?: Duplikat[] } & Partial<DetailSj>>("/api/admin/order", { tanggal, sprinter, orders, picker: orders.map(() => picker.join(", ")) });
       if (r.duplikat?.length) {
         setDuplikat(r.duplikat);
         setHasil({ jenis: "err", teks: `${r.duplikat.length} nomor pesanan sudah pernah diinput. Batch tidak disimpan.` });
@@ -151,7 +222,7 @@ export default function InputOrder() {
       const pesan = `${r.sj} tersimpan: ${r.jumlah} order, keluar ${r.keluar}.`;
       setHasil({ jenis: "ok", teks: `${pesan} Mengambil data Ginee...` });
       setTeks("");
-      setPicker("");
+      setPicker([]);
       segarkanData();
       muat();
       const surat = r.surat;
@@ -206,11 +277,10 @@ export default function InputOrder() {
               <input className={`${kontrol} bg-neutral-50 font-mono`} value={jam} readOnly tabIndex={-1} />
             </label>
           </div>
-          <label className="mt-3 flex flex-col gap-1.5 text-sm font-semibold text-redup">
-            Picker
-            <input list="daftar-picker" className={`${kontrol} uppercase`} value={picker} onChange={(e) => setPicker(e.target.value)} placeholder="Nama picker" />
-            <datalist id="daftar-picker">{daftarPicker.map((n) => <option key={n} value={n} />)}</datalist>
-          </label>
+          <div className="mt-3 flex flex-col gap-1.5 text-sm font-semibold text-redup">
+            <label htmlFor="isian-picker">Picker{picker.length > 1 ? ` (${picker.length} orang)` : ""}</label>
+            <PilihPicker daftar={daftarPicker} nilai={picker} onUbah={setPicker} />
+          </div>
           <label className="mt-3 flex flex-col gap-1.5 text-sm font-semibold text-redup">
             Nomor pesanan (pisahkan dengan baris baru, spasi, atau koma)
             <textarea className={`${kontrol} min-h-40 font-mono`} value={teks} onChange={(e) => setTeks(e.target.value)} placeholder={"2608011234567\n2608017654321"} spellCheck={false} />
