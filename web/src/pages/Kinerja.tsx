@@ -39,8 +39,8 @@ export function KinerjaPicker() {
     const grup = kelompok(valid, (r) => r.picker);
     return [...grup.entries()]
       .map(([nama, isi]) => {
-        const perTipe = new Map([...kelompok(isi, (r) => r.tipe).entries()].map(([t, x]) => [t, { n: x.length, rata: rata(angkaDari(x, "proses")) }]));
-        return { nama, n: isi.length, rata: rata(angkaDari(isi, "proses")), median: median(angkaDari(isi, "proses")), perTipe };
+        const perTipe = new Map([...kelompok(isi, (r) => r.tipe).entries()].map(([t, x]) => [t, { n: x.length, qty: x.reduce((a, r) => a + r.qty, 0), rata: rata(angkaDari(x, "proses")) }]));
+        return { nama, n: isi.length, qty: isi.reduce((a, r) => a + r.qty, 0), rata: rata(angkaDari(isi, "proses")), median: median(angkaDari(isi, "proses")), perTipe };
       })
       .sort((a, b) => b.n - a.n);
   }, [valid]);
@@ -71,28 +71,36 @@ export function KinerjaPicker() {
             <Kpi label="Median proses" nilai={fmtMenit(median(proses))} />
             <Kpi label="Rata-rata per tipe" nilai={<span className="block text-sm leading-6">{rataTipe.map((x) => <span key={x.t} className="block">{x.t}: {fmtMenit(x.rata)}</span>)}</span>} />
           </div>
-          <Panel judul="Picker x tipe order" keterangan="Rata-rata menit proses. Sel merah = picker paling lambat untuk tipe itu.">
+          <Panel judul="Picker x tipe order" keterangan="Rata-rata menit proses. Baris kecil di bawahnya: jumlah order · qty. Sel merah = picker paling lambat untuk tipe itu.">
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[640px] text-sm">
+              <table className="w-full min-w-[840px] text-sm">
                 <thead className="text-left text-xs uppercase tracking-wide text-redup">
                   <tr>
-                    <th className="py-2 pr-3">Picker</th><th className="py-2 pr-3 text-right">Order</th><th className="py-2 pr-3 text-right">Rata-rata</th><th className="py-2 pr-3 text-right">Median</th>
+                    <th className="py-2 pr-3">Picker</th><th className="py-2 pr-3 text-right">Order</th><th className="py-2 pr-3 text-right">Qty</th><th className="py-2 pr-3 text-right">Rata-rata</th><th className="py-2 pr-3 text-right">Median</th>
                     {tipe.map((t) => <th key={t} className="py-2 pr-3 text-right">{t}</th>)}
                   </tr>
                 </thead>
                 <tbody>
                   {matriks.map((m) => (
                     <tr key={m.nama} className={`border-t border-garis ${picker === m.nama ? "bg-merek-muda" : ""}`}>
-                      <td className="py-2 pr-3 font-medium">{m.nama}</td>
-                      <td className="py-2 pr-3 text-right font-mono">{fmtAngka(m.n)}</td>
-                      <td className="py-2 pr-3 text-right font-mono">{fmtMenit(m.rata)}</td>
-                      <td className="py-2 pr-3 text-right font-mono">{fmtMenit(m.median)}</td>
+                      <td className="whitespace-nowrap py-2 pr-3 align-middle font-medium">{m.nama}</td>
+                      <td className="whitespace-nowrap py-2 pr-3 text-right align-middle font-mono">{fmtAngka(m.n)}</td>
+                      <td className="whitespace-nowrap py-2 pr-3 text-right align-middle font-mono">{fmtAngka(m.qty)}</td>
+                      <td className="whitespace-nowrap py-2 pr-3 text-right align-middle font-mono">{fmtMenit(m.rata)}</td>
+                      <td className="whitespace-nowrap py-2 pr-3 text-right align-middle font-mono">{fmtMenit(m.median)}</td>
                       {tipe.map((t) => {
                         const sel = m.perTipe.get(t);
                         const lambat = sel?.rata !== null && sel?.rata !== undefined && terlambat.get(t) === sel.rata;
                         return (
-                          <td key={t} className={`py-2 pr-3 text-right font-mono ${lambat ? "bg-bahaya-muda font-semibold text-bahaya-teks" : ""}`}>
-                            {sel ? `${fmtMenit(sel.rata)} (${sel.n})` : "-"}
+                          <td key={t} className={`whitespace-nowrap py-2 pr-3 text-right align-middle font-mono ${lambat ? "bg-bahaya-muda font-semibold text-bahaya-teks" : ""}`}>
+                            {sel ? (
+                              <>
+                                <span className="block leading-[1.35]">{fmtMenit(sel.rata)}</span>
+                                <span className={`mt-px block text-[11px] leading-[1.35] ${lambat ? "font-medium opacity-80" : "font-normal text-redup"}`}>
+                                  {fmtAngka(sel.n)} order · {fmtAngka(sel.qty)} qty
+                                </span>
+                              </>
+                            ) : "-"}
                           </td>
                         );
                       })}
