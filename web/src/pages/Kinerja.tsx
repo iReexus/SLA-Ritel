@@ -42,7 +42,7 @@ export function KinerjaPicker() {
     return [...grup.entries()]
       .map(([nama, isi]) => {
         const perTipe = new Map([...kelompok(isi, (r) => r.tipe).entries()].map(([t, x]) => [t, { n: x.length, rata: rata(angkaDari(x, "proses")) }]));
-        return { nama, n: isi.length, rata: rata(angkaDari(isi, "proses")), median: median(angkaDari(isi, "proses")), perTipe };
+        return { nama, n: isi.length, qty: isi.reduce((a, r) => a + r.qty, 0), rata: rata(angkaDari(isi, "proses")), median: median(angkaDari(isi, "proses")), perTipe };
       })
       .sort((a, b) => b.n - a.n);
   }, [perPicker]);
@@ -73,12 +73,12 @@ export function KinerjaPicker() {
             <Kpi label="Median proses" nilai={fmtMenit(median(proses))} />
             <Kpi label="Rata-rata per tipe" nilai={<span className="block text-sm leading-6">{rataTipe.map((x) => <span key={x.t} className="block">{x.t}: {fmtMenit(x.rata)}</span>)}</span>} />
           </div>
-          <Panel judul="Picker x tipe order" keterangan="Rata-rata menit proses. Sel merah = picker paling lambat untuk tipe itu. Order dengan beberapa picker dihitung untuk setiap picker.">
+          <Panel judul="Picker x tipe order" keterangan="Qty = total produk yang diambil. Rata-rata menit proses. Sel merah = picker paling lambat untuk tipe itu. Order dengan beberapa picker (beserta qty-nya) dihitung untuk setiap picker.">
             <div className="overflow-x-auto">
               <table className="w-full min-w-[640px] text-sm">
                 <thead className="text-left text-xs uppercase tracking-wide text-redup">
                   <tr>
-                    <th className="py-2 pr-3">Picker</th><th className="py-2 pr-3 text-right">Order</th><th className="py-2 pr-3 text-right">Rata-rata</th><th className="py-2 pr-3 text-right">Median</th>
+                    <th className="py-2 pr-3">Picker</th><th className="py-2 pr-3 text-right">Order</th><th className="py-2 pr-3 text-right">Qty</th><th className="py-2 pr-3 text-right">Rata-rata</th><th className="py-2 pr-3 text-right">Median</th>
                     {tipe.map((t) => <th key={t} className="py-2 pr-3 text-right">{t}</th>)}
                   </tr>
                 </thead>
@@ -87,6 +87,7 @@ export function KinerjaPicker() {
                     <tr key={m.nama} className={`border-t border-garis ${picker === m.nama ? "bg-merek-muda" : ""}`}>
                       <td className="py-2 pr-3 font-medium">{m.nama}</td>
                       <td className="py-2 pr-3 text-right font-mono">{fmtAngka(m.n)}</td>
+                      <td className="py-2 pr-3 text-right font-mono">{fmtAngka(m.qty)}</td>
                       <td className="py-2 pr-3 text-right font-mono">{fmtMenit(m.rata)}</td>
                       <td className="py-2 pr-3 text-right font-mono">{fmtMenit(m.median)}</td>
                       {tipe.map((t) => {
