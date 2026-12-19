@@ -56,6 +56,13 @@ fn sel_ke_teks(nilai: &Value) -> String {
     }
 }
 
+fn ke_tabel(nilai: &Value) -> Vec<Vec<String>> {
+    nilai
+        .as_array()
+        .map(|baris| baris.iter().map(|b| b.as_array().map(|sel| sel.iter().map(sel_ke_teks).collect()).unwrap_or_default()).collect())
+        .unwrap_or_default()
+}
+
 fn kode_url(teks: &str) -> String {
     teks.bytes()
         .map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") })
@@ -126,10 +133,20 @@ impl Sheets {
     pub async fn get(&self, a1: &str) -> Result<Vec<Vec<String>>, String> {
         let path = format!("/values/{}?valueRenderOption=FORMATTED_VALUE", kode_url(a1));
         let json = self.panggil(&path, reqwest::Method::GET, None).await?;
-        Ok(json["values"]
-            .as_array()
-            .map(|baris| baris.iter().map(|b| b.as_array().map(|sel| sel.iter().map(sel_ke_teks).collect()).unwrap_or_default()).collect())
-            .unwrap_or_default())
+        Ok(ke_tabel(&json["values"]))
+    }
+
+    /// Baca beberapa rentang dalam satu request (values:batchGet).
+    /// Hasil berurutan sesuai `daftar`; rentang kosong jadi tabel kosong.
+    pub async fn get_banyak(&self, daftar: &[String]) -> Result<Vec<Vec<Vec<String>>>, String> {
+        if daftar.is_empty() {
+            return Ok(Vec::new());
+        }
+        let q: Vec<String> = daftar.iter().map(|r| format!("ranges={}", kode_url(r))).collect();
+        let path = format!("/values:batchGet?{}&valueRenderOption=FORMATTED_VALUE", q.join("&"));
+        let json = self.panggil(&path, reqwest::Method::GET, None).await?;
+        let hasil = json["valueRanges"].as_array().cloned().unwrap_or_default();
+        Ok((0..daftar.len()).map(|i| hasil.get(i).map(|v| ke_tabel(&v["values"])).unwrap_or_default()).collect())
     }
 
     pub async fn tulis_banyak(&self, data: Vec<(String, Vec<Vec<Value>>)>) -> Result<(), String> {

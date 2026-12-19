@@ -4,7 +4,7 @@ import { GrafikVolumeRata } from "../components/Grafik";
 import { PilihPeriode, Segmen } from "../components/Periode";
 import { useDataPeriode } from "../lib/data";
 import { trenRata, type Skala } from "../lib/hitung";
-import { angkaDari, fmtAngka, fmtMenit, fmtPersen, kelompok, labelSprinter, median, rata, ringkas, type Rekaman } from "../lib/sla";
+import { angkaDari, fmtAngka, fmtMenit, fmtPersen, kelompok, labelSprinter, median, pecahPicker, rata, ringkas, type Rekaman } from "../lib/sla";
 import { useAmbang } from "../components/Bagian";
 
 const SKALA: { nilai: Skala; label: string }[] = [
@@ -30,20 +30,22 @@ export function KinerjaPicker() {
   const [picker, setPicker] = useState("");
   const [skala, setSkala] = useState<Skala>("hari");
   const valid = useMemo(() => data.filter((r) => r.valid && r.picker !== "-"), [data]);
-  const semuaPicker = useMemo(() => [...new Set(valid.map((r) => r.picker))].sort(), [valid]);
-  const pilih = useMemo(() => (picker ? valid.filter((r) => r.picker === picker) : valid), [valid, picker]);
+  // Order dengan beberapa picker dihitung penuh untuk setiap picker-nya.
+  const perPicker = useMemo(() => valid.flatMap((r) => pecahPicker(r.picker).map((nama) => ({ ...r, picker: nama }))), [valid]);
+  const semuaPicker = useMemo(() => [...new Set(perPicker.map((r) => r.picker))].sort(), [perPicker]);
+  const pilih = useMemo(() => (picker ? perPicker.filter((r) => r.picker === picker) : valid), [perPicker, valid, picker]);
   const proses = angkaDari(pilih, "proses");
   const tipe = useMemo(() => [...new Set(valid.map((r) => r.tipe))].sort(), [valid]);
 
   const matriks = useMemo(() => {
-    const grup = kelompok(valid, (r) => r.picker);
+    const grup = kelompok(perPicker, (r) => r.picker);
     return [...grup.entries()]
       .map(([nama, isi]) => {
         const perTipe = new Map([...kelompok(isi, (r) => r.tipe).entries()].map(([t, x]) => [t, { n: x.length, qty: x.reduce((a, r) => a + r.qty, 0), rata: rata(angkaDari(x, "proses")) }]));
         return { nama, n: isi.length, qty: isi.reduce((a, r) => a + r.qty, 0), rata: rata(angkaDari(isi, "proses")), median: median(angkaDari(isi, "proses")), perTipe };
       })
       .sort((a, b) => b.n - a.n);
-  }, [valid]);
+  }, [perPicker]);
 
   const terlambat = useMemo(() => {
     const maks = new Map<string, number>();
@@ -71,7 +73,7 @@ export function KinerjaPicker() {
             <Kpi label="Median proses" nilai={fmtMenit(median(proses))} />
             <Kpi label="Rata-rata per tipe" nilai={<span className="block text-sm leading-6">{rataTipe.map((x) => <span key={x.t} className="block">{x.t}: {fmtMenit(x.rata)}</span>)}</span>} />
           </div>
-          <Panel judul="Picker x tipe order" keterangan="Rata-rata menit proses. Baris kecil di bawahnya: jumlah order · qty. Sel merah = picker paling lambat untuk tipe itu.">
+          <Panel judul="Picker x tipe order" keterangan="Qty = total produk yang diambil. Rata-rata menit proses. Baris kecil di bawahnya: jumlah order · qty. Sel merah = picker paling lambat untuk tipe itu. Order dengan beberapa picker (beserta qty-nya) dihitung untuk setiap picker.">
             <div className="overflow-x-auto">
               <table className="w-full min-w-[840px] text-sm">
                 <thead className="text-left text-xs uppercase tracking-wide text-redup">
