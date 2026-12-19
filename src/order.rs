@@ -458,6 +458,9 @@ pub struct EditOrder {
     /// Picker untuk order yang ditambah. Kosong (klien lama) = salin dari order pertama.
     #[serde(default)]
     picker: Option<String>,
+    /// Picker per nomor pesanan yang ditambah. Diutamakan di atas `picker`.
+    #[serde(default, rename = "pickerOrder")]
+    picker_order: HashMap<String, String>,
 }
 
 /// Picker yang ditulis untuk order baru hasil edit. Order lama tidak disentuh.
@@ -513,14 +516,12 @@ pub async fn edit_order(State(g): St, headers: HeaderMap, Json(isi): Json<EditOr
         return Err(AppError::salah(format!("Nomor pesanan {o} sudah tercatat di data")));
     }
     let tanggal = baca_ymd(&s.tanggal).ok_or_else(|| AppError::internal(format!("tanggal {} tidak valid", s.sj)))?;
-    let picker = if tambah.is_empty() {
-        String::new()
-    } else {
-        picker_tambahan(isi.picker.as_deref(), || {
-            s.orders.iter().filter_map(|o| peta.get(o)).map(|&n| sel(&tabel[n - 1], 11).trim()).find(|p| !p.is_empty()).unwrap_or("-").to_string()
-        })
-        .map_err(AppError::salah)?
-    };
+    let per_order: HashMap<String, &str> = isi.picker_order.iter().map(|(o, p)| (normal_order(o), p.as_str())).collect();
+    let salinan = || s.orders.iter().filter_map(|o| peta.get(o)).map(|&n| sel(&tabel[n - 1], 11).trim()).find(|p| !p.is_empty()).unwrap_or("-").to_string();
+    let picker: Vec<String> = tambah
+        .iter()
+        .map(|o| picker_tambahan(per_order.get(o).copied().or(isi.picker.as_deref()), salinan).map_err(|e| AppError::salah(format!("{e} ({o})"))))
+        .collect::<Result<_, _>>()?;
     let mut baris_hapus: Vec<usize> = hapus.iter().filter_map(|o| peta.get(o).copied()).collect();
     baris_hapus.sort_unstable_by(|a, b| b.cmp(a));
 
@@ -533,7 +534,7 @@ pub async fn edit_order(State(g): St, headers: HeaderMap, Json(isi): Json<EditOr
         let kolom = |isi: Value| vec![vec![isi]; n];
         tulis.push((rentang(TAB_SLA, &format!("A{mulai}:C{akhir}")), tambah.iter().map(|o| vec![json!(serial_tanggal(tanggal)), json!(nama_hari(tanggal)), nilai_order(o)]).collect()));
         tulis.push((rentang(TAB_SLA, &format!("I{mulai}:J{akhir}")), vec![vec![json!(pecahan_hari(&s.keluar)), json!(s.sprinter)]; n]));
-        tulis.push((rentang(TAB_SLA, &format!("L{mulai}:L{akhir}")), kolom(json!(picker))));
+        tulis.push((rentang(TAB_SLA, &format!("L{mulai}:L{akhir}")), picker.iter().map(|p| vec![json!(p)]).collect()));
         tulis.push((rentang(TAB_SLA, &format!("U{mulai}:U{akhir}")), kolom(json!(s.sj))));
         if !s.tiba.is_empty() {
             tulis.push((rentang(TAB_SLA, &format!("K{mulai}:K{akhir}")), kolom(json!(pecahan_hari(&s.tiba)))));

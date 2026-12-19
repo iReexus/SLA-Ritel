@@ -12,19 +12,21 @@ import type { SuratJalan } from "../lib/tipe";
 
 function EditOrder({ surat, daftarPicker, onTutup, onSelesai }: { surat: SuratJalan; daftarPicker: string[]; onTutup: () => void; onSelesai: () => void }) {
   const [teks, setTeks] = useState(surat.orders.join("\n"));
-  const [picker, setPicker] = useState<string[]>([]);
+  const [bawaan, setBawaan] = useState<string[]>([]);
+  const [per, setPer] = useState<Record<string, string[]>>({});
   const [galat, setGalat] = useState("");
   const [kirim, setKirim] = useState(false);
   const orders = pecahOrder(teks);
-  const tambahan = orders.filter((o) => !surat.orders.includes(o));
+  const tambahan = [...new Set(orders.filter((o) => !surat.orders.includes(o)))];
 
   useEffect(() => {
     let batal = false;
     api
       .ambil<DetailSj>(`/api/admin/sj/${encodeURIComponent(surat.sj)}`)
       .then((d) => {
-        const lama = pecahPicker(d.item.map((i) => i.picker ?? "").join(","));
-        if (!batal) setPicker((p) => (p.length ? p : lama));
+        // Default hanya diisi kalau semua order lama dikerjakan picker yang sama.
+        const lama = [...new Set(d.item.map((i) => pecahPicker(i.picker ?? "").join(", ")).filter(Boolean))];
+        if (!batal && lama.length === 1) setBawaan((p) => (p.length ? p : pecahPicker(lama[0])));
       })
       .catch(() => {});
     return () => {
@@ -34,11 +36,13 @@ function EditOrder({ surat, daftarPicker, onTutup, onSelesai }: { surat: SuratJa
 
   const simpan = async () => {
     if (!orders.length) return setGalat("Minimal 1 nomor pesanan");
-    if (tambahan.length && !picker.length) return setGalat("Pilih picker untuk order yang ditambah");
+    const kosong = tambahan.filter((o) => !(per[o] ?? bawaan).length);
+    if (kosong.length) return setGalat(`Pilih picker untuk nopes baru: ${kosong.slice(0, 5).join(", ")}${kosong.length > 5 ? "..." : ""}`);
     setKirim(true);
     setGalat("");
     try {
-      await api.kirimJson("/api/admin/sj-edit", { sj: surat.sj, orders, picker: picker.join(", ") });
+      const pickerOrder = Object.fromEntries(tambahan.map((o) => [o, (per[o] ?? bawaan).join(", ")]));
+      await api.kirimJson("/api/admin/sj-edit", { sj: surat.sj, orders, pickerOrder, ...(bawaan.length ? { picker: bawaan.join(", ") } : {}) });
       onSelesai();
     } catch (e) {
       setGalat(e instanceof Error ? e.message : "Gagal menyimpan");
@@ -50,10 +54,13 @@ function EditOrder({ surat, daftarPicker, onTutup, onSelesai }: { surat: SuratJa
     <Modal judul={`Edit nomor pesanan ${surat.sj}`} onTutup={onTutup}>
       <label htmlFor="edit-order" className="mb-1 block text-sm font-semibold">Nomor pesanan (satu per baris, {orders.length} order). Tambah baris untuk menambah, hapus baris untuk menghapus.</label>
       <textarea id="edit-order" value={teks} onChange={(e) => setTeks(e.target.value)} rows={Math.min(12, Math.max(4, orders.length + 2))} className="w-full rounded-[10px] border border-garis-tebal p-3 font-mono" />
-      <div className="mt-3 flex flex-col gap-1.5 text-sm font-semibold">
-        <label htmlFor="edit-picker">Picker untuk order yang ditambah{tambahan.length ? ` (${tambahan.length} order baru)` : ""}</label>
-        <PilihPicker id="edit-picker" daftar={daftarPicker} nilai={picker} onUbah={setPicker} />
-        <span className="text-xs font-medium text-redup">Order yang sudah ada tetap dengan picker-nya.</span>
+      <div className="mt-3 text-sm font-semibold">
+        {tambahan.length ? (
+          <PickerPerNopes idAwal="edit-picker" judul={`Picker untuk nopes baru (${tambahan.length})`} orders={tambahan} daftar={daftarPicker} bawaan={bawaan} onBawaan={setBawaan} per={per} onPer={setPer} />
+        ) : (
+          <p className="text-xs font-medium text-redup">Tambah nopes baru untuk memilih picker-nya.</p>
+        )}
+        <p className="mt-1.5 text-xs font-medium text-redup">Order yang sudah ada tetap dengan picker-nya.</p>
       </div>
       {galat && <p role="alert" className="mt-2 text-sm font-medium text-bahaya-teks">{galat}</p>}
       <div className="mt-4 flex justify-end gap-2">
@@ -125,7 +132,7 @@ function LencanaStatus({ status }: { status: string }) {
   return <span className={`whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-bold ${kelas}`}>{status}</span>;
 }
 
-function PilihPicker({ id = "isian-picker", daftar, nilai, onUbah }: { id?: string; daftar: string[]; nilai: string[]; onUbah: (v: string[]) => void }) {
+function PilihPicker({ id = "isian-picker", daftar, nilai, onUbah, placeholder, label }: { id?: string; daftar: string[]; nilai: string[]; onUbah: (v: string[]) => void; placeholder?: string; label?: string }) {
   const [cari, setCari] = useState("");
   const [buka, setBuka] = useState(false);
   const [aktif, setAktif] = useState(0);
@@ -171,6 +178,7 @@ function PilihPicker({ id = "isian-picker", daftar, nilai, onUbah }: { id?: stri
           aria-expanded={buka && saran.length > 0}
           aria-controls={`${id}-saran`}
           aria-autocomplete="list"
+          aria-label={label}
           className="min-w-40 flex-1 bg-transparent px-1 py-1 text-base text-teks uppercase outline-none"
           value={cari}
           onChange={(e) => {
@@ -180,7 +188,7 @@ function PilihPicker({ id = "isian-picker", daftar, nilai, onUbah }: { id?: stri
           }}
           onFocus={() => setBuka(true)}
           onKeyDown={tekan}
-          placeholder={nilai.length ? "Tambah picker lain" : "Pilih satu atau beberapa picker"}
+          placeholder={nilai.length ? "Tambah picker lain" : (placeholder ?? "Pilih satu atau beberapa picker")}
         />
       </div>
       {buka && saran.length > 0 && (
@@ -192,6 +200,49 @@ function PilihPicker({ id = "isian-picker", daftar, nilai, onUbah }: { id?: stri
           ))}
         </ul>
       )}
+    </div>
+  );
+}
+
+/**
+ * Picker per nomor pesanan. Nopes yang belum diubah ikut picker default;
+ * mengubah satu baris hanya mengubah nopes itu.
+ */
+function PickerPerNopes({ idAwal, judul, orders, daftar, bawaan, onBawaan, per, onPer }: {
+  idAwal: string;
+  judul: string;
+  orders: string[];
+  daftar: string[];
+  bawaan: string[];
+  onBawaan: (v: string[]) => void;
+  per: Record<string, string[]>;
+  onPer: (v: Record<string, string[]>) => void;
+}) {
+  const diubah = orders.filter((o) => per[o]).length;
+  return (
+    <div className="flex flex-col gap-1.5">
+      <span>{judul}</span>
+      <div className="rounded-[10px] bg-neutral-50 p-3">
+        <label htmlFor={`${idAwal}-default`} className="mb-1.5 block text-sm font-semibold">Picker default</label>
+        <PilihPicker id={`${idAwal}-default`} daftar={daftar} nilai={bawaan} onUbah={onBawaan} placeholder="Pilih picker yang dipakai kebanyakan nopes" />
+        <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-xs font-medium text-redup">
+          <span>Nopes yang tidak diubah ikut picker default.{diubah ? ` ${diubah} nopes diubah sendiri.` : ""}</span>
+          {diubah > 0 && (
+            <button type="button" className="min-h-9 cursor-pointer rounded-lg border border-garis-tebal bg-white px-3 font-semibold text-teks hover:bg-neutral-100" onClick={() => onPer({})}>Terapkan default ke semua</button>
+          )}
+        </div>
+      </div>
+      <ul className="flex flex-col gap-2">
+        {orders.map((o, i) => (
+          <li key={o} className="grid items-center gap-1.5 sm:grid-cols-[minmax(0,10rem)_1fr]">
+            <span className="flex items-center gap-2 font-mono text-sm text-teks">
+              {o}
+              {!per[o] && bawaan.length > 0 && <span className="font-sans text-xs font-medium text-redup">default</span>}
+            </span>
+            <PilihPicker id={`${idAwal}-${i}`} label={`Picker untuk ${o}`} daftar={daftar} nilai={per[o] ?? bawaan} onUbah={(v) => onPer({ ...per, [o]: v })} placeholder="Pilih picker" />
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
@@ -210,7 +261,8 @@ export default function InputOrder() {
   const ukuran: Ukuran = "120";
   const [cari, setCari] = useState("");
   const [edit, setEdit] = useState<SuratJalan | null>(null);
-  const [picker, setPicker] = useState<string[]>([]);
+  const [bawaan, setBawaan] = useState<string[]>([]);
+  const [per, setPer] = useState<Record<string, string[]>>({});
   const [daftarPicker, setDaftarPicker] = useState<string[]>([]);
   const jam = useJam();
   const baru = useRef(new Map<string, { surat: SuratJalan; sampai: number }>());
@@ -236,10 +288,13 @@ export default function InputOrder() {
   const orders = useMemo(() => pecahOrder(teks), [teks]);
   const tidakValid = orders.filter((o) => !/^\d{3,}$/.test(o));
   const ganda = orders.filter((o, i) => orders.indexOf(o) !== i);
+  const unik = useMemo(() => [...new Set(orders)], [orders]);
+  const pickerUntuk = (o: string) => per[o] ?? bawaan;
+  const tanpaPicker = unik.filter((o) => !pickerUntuk(o).length);
   const hari = tanggal ? HARI[new Date(`${tanggal}T00:00:00`).getDay()] : "";
   const sjBerikut = data && tanggal ? `SJ-RTL-${tanggal.slice(2, 4)}${tanggal.slice(5, 7)}${tanggal.slice(8, 10)}-${String(data.urutan).padStart(3, "0")}` : "";
   const aktif = data?.sprinter.filter((s) => s.aktif) ?? [];
-  const bisaKirim = !kirim && orders.length > 0 && orders.length <= 100 && !tidakValid.length && !ganda.length && !!sprinter && !!tanggal && picker.length > 0;
+  const bisaKirim = !kirim && orders.length > 0 && orders.length <= 100 && !tidakValid.length && !ganda.length && !!sprinter && !!tanggal && tanpaPicker.length === 0;
 
   const ambilDetail = (sj: string) => api.ambil<DetailSj>(`/api/admin/sj/${encodeURIComponent(sj)}`);
 
@@ -256,7 +311,7 @@ export default function InputOrder() {
     setHasil(null);
     setDuplikat([]);
     try {
-      const r = await api.kirimJson<{ sj?: string; keluar?: string; jumlah?: number; duplikat?: Duplikat[] } & Partial<DetailSj>>("/api/admin/order", { tanggal, sprinter, orders, picker: orders.map(() => picker.join(", ")) });
+      const r = await api.kirimJson<{ sj?: string; keluar?: string; jumlah?: number; duplikat?: Duplikat[] } & Partial<DetailSj>>("/api/admin/order", { tanggal, sprinter, orders, picker: orders.map((o) => pickerUntuk(o).join(", ")) });
       if (r.duplikat?.length) {
         setDuplikat(r.duplikat);
         setHasil({ jenis: "err", teks: `${r.duplikat.length} nomor pesanan sudah pernah diinput. Batch tidak disimpan.` });
@@ -265,7 +320,8 @@ export default function InputOrder() {
       const pesan = `${r.sj} tersimpan: ${r.jumlah} order, keluar ${r.keluar}.`;
       setHasil({ jenis: "ok", teks: `${pesan} Mengambil data Ginee...` });
       setTeks("");
-      setPicker([]);
+      setBawaan([]);
+      setPer({});
       segarkanData();
       const surat = r.surat;
       // Tampilkan langsung dari balasan simpan, tanpa menunggu muat ulang.
@@ -324,14 +380,20 @@ export default function InputOrder() {
               <input className={`${kontrol} bg-neutral-50 font-mono`} value={jam} readOnly tabIndex={-1} />
             </label>
           </div>
-          <div className="mt-3 flex flex-col gap-1.5 text-sm font-semibold text-redup">
-            <label htmlFor="isian-picker">Picker{picker.length > 1 ? ` (${picker.length} orang)` : ""}</label>
-            <PilihPicker daftar={daftarPicker} nilai={picker} onUbah={setPicker} />
-          </div>
           <label className="mt-3 flex flex-col gap-1.5 text-sm font-semibold text-redup">
             Nomor pesanan (pisahkan dengan baris baru, spasi, atau koma)
             <textarea className={`${kontrol} min-h-40 font-mono`} value={teks} onChange={(e) => setTeks(e.target.value)} placeholder={"2608011234567\n2608017654321"} spellCheck={false} />
           </label>
+          <div className="mt-3 text-sm font-semibold text-redup">
+            {unik.length ? (
+              <PickerPerNopes idAwal="isian-picker" judul={`Picker per nomor pesanan (${unik.length} nopes)`} orders={unik} daftar={daftarPicker} bawaan={bawaan} onBawaan={setBawaan} per={per} onPer={setPer} />
+            ) : (
+              <>
+                <span>Picker</span>
+                <p className="mt-1.5 rounded-[10px] bg-neutral-50 px-3 py-2.5 text-sm font-medium">Isi nomor pesanan dulu, lalu pilih picker untuk tiap nopes.</p>
+              </>
+            )}
+          </div>
           <label className="mt-3 flex flex-col gap-1.5 text-sm font-semibold text-redup">
             Sprinter
             <select className={kontrol} value={sprinter} onChange={(e) => setSprinter(e.target.value)}>
@@ -345,6 +407,7 @@ export default function InputOrder() {
             {orders.length > 100 && <span className="font-semibold text-merek-teks">Maksimal 100 order</span>}
             {tidakValid.length > 0 && <span className="font-semibold text-merek-teks">Tidak valid: {tidakValid.slice(0, 5).join(", ")}{tidakValid.length > 5 ? "..." : ""}</span>}
             {ganda.length > 0 && <span className="font-semibold text-merek-teks">Ganda: {[...new Set(ganda)].join(", ")}</span>}
+            {orders.length > 0 && tanpaPicker.length > 0 && <span className="font-semibold text-merek-teks">{tanpaPicker.length} nopes belum ada picker</span>}
           </div>
           {hasil && (
             <p role={hasil.jenis === "err" ? "alert" : "status"} className={`mt-3 rounded-[10px] border px-4 py-3 font-medium ${hasil.jenis === "ok" ? "border-[#a7d7b5] bg-ok-muda text-ok-teks" : "border-[#f1b8b4] bg-bahaya-muda text-bahaya-teks"}`}>{hasil.teks}</p>
