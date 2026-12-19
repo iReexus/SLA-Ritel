@@ -219,6 +219,9 @@ function PickerPerNopes({ idAwal, judul, orders, daftar, bawaan, onBawaan, per, 
   onPer: (v: Record<string, string[]>) => void;
 }) {
   const diubah = orders.filter((o) => per[o]).length;
+  // Beberapa picker default: bagi satu picker per nopes sesuai urutan.
+  const bisaBagi = bawaan.length > 1 && orders.length > 1;
+  const bagiUrut = () => onPer(Object.fromEntries(orders.map((o, i) => [o, [bawaan[i % bawaan.length]]])));
   return (
     <div className="flex flex-col gap-1.5">
       <span>{judul}</span>
@@ -227,10 +230,18 @@ function PickerPerNopes({ idAwal, judul, orders, daftar, bawaan, onBawaan, per, 
         <PilihPicker id={`${idAwal}-default`} daftar={daftar} nilai={bawaan} onUbah={onBawaan} placeholder="Pilih picker yang dipakai kebanyakan nopes" />
         <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-xs font-medium text-redup">
           <span>Nopes yang tidak diubah ikut picker default.{diubah ? ` ${diubah} nopes diubah sendiri.` : ""}</span>
-          {diubah > 0 && (
-            <button type="button" className="min-h-9 cursor-pointer rounded-lg border border-garis-tebal bg-white px-3 font-semibold text-teks hover:bg-neutral-100" onClick={() => onPer({})}>Terapkan default ke semua</button>
-          )}
+          <span className="flex flex-wrap gap-2">
+            {bisaBagi && (
+              <button type="button" className="min-h-9 cursor-pointer rounded-lg border border-garis-tebal bg-white px-3 font-semibold text-teks hover:bg-neutral-100" onClick={bagiUrut}>Bagi urut ke nopes</button>
+            )}
+            {diubah > 0 && (
+              <button type="button" className="min-h-9 cursor-pointer rounded-lg border border-garis-tebal bg-white px-3 font-semibold text-teks hover:bg-neutral-100" onClick={() => onPer({})}>Terapkan default ke semua</button>
+            )}
+          </span>
         </div>
+        {bisaBagi && (
+          <p className="mt-1.5 text-xs font-medium text-redup">Bagi urut: picker ke-1 untuk nopes ke-1, picker ke-2 untuk nopes ke-2, dan seterusnya{orders.length > bawaan.length ? ", lalu berulang dari picker ke-1" : ""}. Tanpa ini, tiap nopes dapat semua picker default.</p>
+        )}
       </div>
       <ul className="flex flex-col gap-2">
         {orders.map((o, i) => (
