@@ -37,6 +37,7 @@ pub fn router() -> Result<Router, String> {
         .route("/api/admin/ringkas", get(order::ringkas))
         .route("/api/admin/order", post(order::kirim_order))
         .route("/api/admin/order/ginee", post(order::ginee_order))
+        .route("/api/admin/order/konsumen", post(order::konsumen_order))
         .route("/api/admin/sj/{sj}", get(order::detail_sj))
         .route("/api/admin/sj-edit", post(order::edit_order))
         .route("/api/admin/sprinter/aktif", post(order::set_aktif))

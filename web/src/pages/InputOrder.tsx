@@ -260,6 +260,9 @@ export default function InputOrder() {
   const [pratinjau, setPratinjau] = useState<DetailSj | null>(null);
   // Surat jalan yang nama konsumennya masih diambil dari Ginee. Cetak menunggu ini.
   const [ambilGinee, setAmbilGinee] = useState<string | null>(null);
+  // Nama konsumen dari Ginee, diambil sejak nopes diketik (sebelum disimpan).
+  const [namaKonsumen, setNamaKonsumen] = useState<Record<string, string>>({});
+  const sudahDicari = useRef(new Set<string>());
   const ukuran: Ukuran = "120";
   const [cari, setCari] = useState("");
   const [edit, setEdit] = useState<SuratJalan | null>(null);
@@ -288,6 +291,24 @@ export default function InputOrder() {
   }, []);
 
   const orders = useMemo(() => pecahOrder(teks), [teks]);
+
+  // Ambil nama konsumen lebih awal supaya surat jalan bisa langsung dicetak sesudah simpan.
+  useEffect(() => {
+    const cari = [...new Set(orders)].filter((o) => /^\d{3,}$/.test(o) && !sudahDicari.current.has(o)).slice(0, 100);
+    if (!cari.length) return;
+    const jeda = setTimeout(() => {
+      cari.forEach((o) => sudahDicari.current.add(o));
+      api
+        .kirimJson<{ nama: Record<string, string> }>("/api/admin/order/konsumen", { orders: cari })
+        .then(({ nama }) => {
+          if (!Object.keys(nama).length) return;
+          setNamaKonsumen((n) => ({ ...n, ...nama }));
+          setPratinjau((p) => (p ? { ...p, item: p.item.map((i) => ({ ...i, konsumen: i.konsumen || nama[i.order] || "" })) } : p));
+        })
+        .catch(() => cari.forEach((o) => sudahDicari.current.delete(o)));
+    }, 400);
+    return () => clearTimeout(jeda);
+  }, [orders]);
   const tidakValid = orders.filter((o) => !/^\d{3,}$/.test(o));
   const ganda = orders.filter((o, i) => orders.indexOf(o) !== i);
   const unik = useMemo(() => [...new Set(orders)], [orders]);
@@ -297,6 +318,9 @@ export default function InputOrder() {
   const sjBerikut = data && tanggal ? `SJ-RTL-${tanggal.slice(2, 4)}${tanggal.slice(5, 7)}${tanggal.slice(8, 10)}-${String(data.urutan).padStart(3, "0")}` : "";
   const aktif = data?.sprinter.filter((s) => s.aktif) ?? [];
   const bisaKirim = !kirim && orders.length > 0 && orders.length <= 100 && !tidakValid.length && !ganda.length && !!sprinter && !!tanggal && tanpaPicker.length === 0;
+
+  // Cetak hanya menunggu Ginee kalau masih ada nama yang kosong.
+  const tungguNama = !!pratinjau && ambilGinee === pratinjau.surat.sj && pratinjau.item.some((i) => !i.konsumen);
 
   const ambilDetail = (sj: string) => api.ambil<DetailSj>(`/api/admin/sj/${encodeURIComponent(sj)}`);
 
@@ -331,13 +355,13 @@ export default function InputOrder() {
         baru.current.set(surat.sj, { surat, sampai: Date.now() + UMUR_BARU });
         setData((d) => (d ? gabungBaru(d, baru.current) : d));
       }
-      if (surat && r.item) setPratinjau({ surat, item: r.item });
+      if (surat && r.item) setPratinjau({ surat, item: r.item.map((i) => ({ ...i, konsumen: i.konsumen || namaKonsumen[i.order] || "" })) });
       if (surat) setAmbilGinee(surat.sj);
       api
         .kirimJson<{ item: DetailSj["item"]; kurang: string[] }>("/api/admin/order/ginee", { orders: surat?.orders ?? orders })
         .then((g) => {
           setHasil({ jenis: "ok", teks: g.kurang.length ? `${pesan} Data Ginee belum lengkap untuk ${g.kurang.length} order, akan dilengkapi saat Sampai Gudang.` : pesan });
-          if (surat) setPratinjau((p) => (p?.surat.sj === surat.sj ? { surat, item: g.item } : p));
+          if (surat) setPratinjau((p) => (p?.surat.sj === surat.sj ? { surat, item: g.item.map((i) => ({ ...i, konsumen: i.konsumen || p.item.find((x) => x.order === i.order)?.konsumen || "" })) } : p));
           segarkanData();
         })
         .catch((e: unknown) => setHasil({ jenis: "ok", teks: `${pesan} Data Ginee belum terambil (${e instanceof Error ? e.message : "galat"}), akan dicoba lagi saat Sampai Gudang.` }))
@@ -488,8 +512,8 @@ export default function InputOrder() {
         <Modal judul={`Surat jalan ${pratinjau.surat.sj}`} onTutup={() => setPratinjau(null)}>
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <span className="text-sm font-medium text-redup">Label 100 x 120 mm</span>
-            <Tombol varian="utama" disabled={ambilGinee === pratinjau.surat.sj} onClick={() => cetakSekarang(pratinjau)}>
-              {ambilGinee === pratinjau.surat.sj ? "Mengambil nama konsumen..." : "Cetak 2 rangkap"}
+            <Tombol varian="utama" disabled={tungguNama} onClick={() => cetakSekarang(pratinjau)}>
+              {tungguNama ? "Mengambil nama konsumen..." : "Cetak 2 rangkap"}
             </Tombol>
           </div>
           {ambilGinee !== pratinjau.surat.sj && pratinjau.item.some((i) => !i.konsumen) && (
