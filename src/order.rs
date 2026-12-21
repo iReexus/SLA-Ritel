@@ -496,6 +496,46 @@ pub struct EditOrder {
     /// Sprinter baru untuk surat jalan ini. Kosong = tetap.
     #[serde(default)]
     sprinter: Option<String>,
+    #[serde(default)]
+    tiba: Option<String>,
+    #[serde(default)]
+    kembali: Option<String>,
+}
+
+struct JamSj {
+    tiba: String,
+    kembali: String,
+    status: String,
+    berubah: bool,
+}
+
+fn jam_edit(keluar: &str, tiba_lama: &str, kembali_lama: &str, status_lama: &str, tiba_masuk: Option<&str>, kembali_masuk: Option<&str>) -> Result<JamSj, String> {
+    let tiba_lama = normal_jam(tiba_lama).unwrap_or_else(|| tiba_lama.trim().to_string());
+    let kembali_lama = normal_jam(kembali_lama).unwrap_or_else(|| kembali_lama.trim().to_string());
+    let pilih = |baru: Option<&str>, lama: String| match baru.map(str::trim).filter(|j| !j.is_empty()) {
+        Some(j) => normal_jam(j).ok_or_else(|| "Format jam harus HH:MM atau HH:MM:SS".to_string()),
+        None => Ok(lama),
+    };
+    let tiba = pilih(tiba_masuk, tiba_lama.clone())?;
+    let kembali = pilih(kembali_masuk, kembali_lama.clone())?;
+    let berubah = tiba != tiba_lama || kembali != kembali_lama;
+    if !berubah {
+        return Ok(JamSj { tiba, kembali, status: status_lama.to_string(), berubah });
+    }
+    if !kembali.is_empty() && tiba.is_empty() {
+        return Err("Isi jam sampai toko dulu sebelum jam sampai gudang".to_string());
+    }
+    if let Some(keluar) = normal_jam(keluar)
+        && !tiba.is_empty()
+        && tiba < keluar
+    {
+        return Err("Jam sampai toko tidak boleh lebih awal dari jam keluar".to_string());
+    }
+    if !tiba.is_empty() && !kembali.is_empty() && kembali < tiba {
+        return Err("Jam sampai gudang tidak boleh lebih awal dari jam sampai toko".to_string());
+    }
+    let status = if !kembali.is_empty() { SELESAI } else if !tiba.is_empty() { SAMPAI_TOKO } else { status_lama };
+    Ok(JamSj { tiba, kembali, status: status.to_string(), berubah })
 }
 
 /// Picker yang ditulis untuk order baru hasil edit. Order lama tidak disentuh.
@@ -552,7 +592,9 @@ pub async fn edit_order(State(g): St, headers: HeaderMap, Json(isi): Json<EditOr
     if ganti_sprinter && !daftar_sprinter.iter().any(|x| x.nama == sprinter && x.aktif) {
         return Err(AppError::salah("Sprinter tidak ditemukan atau tidak aktif"));
     }
-    if hapus.is_empty() && tambah.is_empty() && !ganti_sprinter {
+    let jam = jam_edit(&s.keluar, &s.tiba, &s.kembali, &s.status, isi.tiba.as_deref(), isi.kembali.as_deref()).map_err(AppError::salah)?;
+    let ganti_jam = jam.berubah;
+    if hapus.is_empty() && tambah.is_empty() && !ganti_sprinter && !ganti_jam {
         return ok(json!({ "ditambah": 0, "dihapus": 0 }));
     }
     let peta: HashMap<String, usize> = tabel.iter().enumerate().skip(1).map(|(i, b)| (normal_order(sel(b, 2)), i + 1)).filter(|(o, _)| !o.is_empty()).collect();
@@ -580,11 +622,11 @@ pub async fn edit_order(State(g): St, headers: HeaderMap, Json(isi): Json<EditOr
         tulis.push((rentang(TAB_SLA, &format!("I{mulai}:J{akhir}")), vec![vec![json!(pecahan_hari(&s.keluar)), json!(sprinter)]; n]));
         tulis.push((rentang(TAB_SLA, &format!("L{mulai}:L{akhir}")), picker.iter().map(|p| vec![json!(p)]).collect()));
         tulis.push((rentang(TAB_SLA, &format!("U{mulai}:U{akhir}")), kolom(json!(s.sj))));
-        if !s.tiba.is_empty() {
-            tulis.push((rentang(TAB_SLA, &format!("K{mulai}:K{akhir}")), kolom(json!(pecahan_hari(&s.tiba)))));
+        if !jam.tiba.is_empty() {
+            tulis.push((rentang(TAB_SLA, &format!("K{mulai}:K{akhir}")), kolom(json!(pecahan_hari(&jam.tiba)))));
         }
-        if !s.kembali.is_empty() {
-            tulis.push((rentang(TAB_SLA, &format!("S{mulai}:S{akhir}")), kolom(json!(pecahan_hari(&s.kembali)))));
+        if !jam.kembali.is_empty() {
+            tulis.push((rentang(TAB_SLA, &format!("S{mulai}:S{akhir}")), kolom(json!(pecahan_hari(&jam.kembali)))));
         }
     }
     if ganti_sprinter {
@@ -594,6 +636,19 @@ pub async fn edit_order(State(g): St, headers: HeaderMap, Json(isi): Json<EditOr
             }
         }
         tulis.push((rentang(TAB_SJ, &format!("D{}", s.baris)), vec![vec![json!(sprinter)]]));
+    }
+    if ganti_jam {
+        for o in &baru {
+            if let Some(&b) = peta.get(o) {
+                if !jam.tiba.is_empty() {
+                    tulis.push((rentang(TAB_SLA, &format!("K{b}")), vec![vec![json!(pecahan_hari(&jam.tiba))]]));
+                }
+                if !jam.kembali.is_empty() {
+                    tulis.push((rentang(TAB_SLA, &format!("S{b}")), vec![vec![json!(pecahan_hari(&jam.kembali))]]));
+                }
+            }
+        }
+        tulis.push((rentang(TAB_SJ, &format!("G{}:I{}", s.baris, s.baris)), vec![vec![json!(jam.status), json!(jam.tiba), json!(jam.kembali)]]));
     }
     let daftar = baru.join(",");
     tulis.push((rentang(TAB_SJ, &format!("E{0}:F{0}", s.baris)), vec![vec![json!(daftar), json!(baru.len())]]));
@@ -616,7 +671,11 @@ pub async fn edit_order(State(g): St, headers: HeaderMap, Json(isi): Json<EditOr
     if ganti_sprinter {
         g.catat("ADMIN", "EDIT_SPRINTER_SJ", &s.sj, &daftar, &format!("{} -> {}", s.sprinter, sprinter)).await;
     }
-    if s.status == SELESAI && !tambah.is_empty() {
+    if ganti_jam {
+        let tampil = |jam: &str| if jam.is_empty() { "-".to_string() } else { jam.to_string() };
+        g.catat("ADMIN", "EDIT_JAM_SJ", &s.sj, &daftar, &format!("toko: {} -> {} · gudang: {} -> {}", tampil(&s.tiba), tampil(&jam.tiba), tampil(&s.kembali), tampil(&jam.kembali))).await;
+    }
+    if jam.status == SELESAI && !tambah.is_empty() {
         let hasil = async { lengkapi_ginee(&g, &tambah, &g.baris_order().await?).await };
         if let Err(e) = hasil.await {
             tracing::warn!("gagal melengkapi data Ginee setelah edit {}: {}", s.sj, e.pesan);
@@ -896,6 +955,37 @@ mod uji {
         assert_eq!(nomor_sj(t, 1), "SJ-RTL-261210-001");
         assert_eq!(urutan_sj("SJ-RTL-261210-042"), Some(42));
         assert_eq!(urutan_sj("SJ-RTL-26121-042"), None);
+    }
+
+    #[test]
+    fn jam_edit_sj() {
+        let jam = jam_edit("13:18:23", "", "", MENUNGGU, Some("13:25"), None).unwrap();
+        assert_eq!((jam.tiba.as_str(), jam.kembali.as_str(), jam.status.as_str(), jam.berubah), ("13:25:00", "", SAMPAI_TOKO, true));
+        let jam = jam_edit("13:18:23", "13:25:00", "", SAMPAI_TOKO, None, Some("13:40:05")).unwrap();
+        assert_eq!((jam.tiba.as_str(), jam.kembali.as_str(), jam.status.as_str(), jam.berubah), ("13:25:00", "13:40:05", SELESAI, true));
+        let jam = jam_edit("13:18:23", "13:25:44", "13:25:46", SELESAI, None, None).unwrap();
+        assert_eq!((jam.tiba.as_str(), jam.kembali.as_str(), jam.status.as_str(), jam.berubah), ("13:25:44", "13:25:46", SELESAI, false));
+        let jam = jam_edit("13:18:23", "13:25:44", "13:25:46", SELESAI, Some("13:20"), Some("13:30")).unwrap();
+        assert_eq!((jam.tiba.as_str(), jam.kembali.as_str(), jam.status.as_str(), jam.berubah), ("13:20:00", "13:30:00", SELESAI, true));
+        let jam = jam_edit("13:18:23", "13:25:44", "", SAMPAI_TOKO, None, Some("")).unwrap();
+        assert_eq!((jam.tiba.as_str(), jam.kembali.as_str(), jam.status.as_str(), jam.berubah), ("13:25:44", "", SAMPAI_TOKO, false));
+        let jam = jam_edit("13:18:23", "", "", MENUNGGU, Some("13:25"), Some("13:40")).unwrap();
+        assert_eq!((jam.tiba.as_str(), jam.kembali.as_str(), jam.status.as_str()), ("13:25:00", "13:40:00", SELESAI));
+    }
+
+    #[test]
+    fn jam_edit_sj_validasi() {
+        assert!(jam_edit("13:18:23", "", "", MENUNGGU, Some("25:00"), None).is_err());
+        assert!(jam_edit("13:18:23", "", "", MENUNGGU, None, Some("13:30")).is_err());
+        assert!(jam_edit("13:18:23", "", "", MENUNGGU, Some("13:10"), None).is_err());
+        assert!(jam_edit("13:18:23", "13:25", "", SAMPAI_TOKO, Some("13:20"), Some("13:19")).is_err());
+        assert!(jam_edit("13:18:23", "13:25", "13:30", SELESAI, Some("13:31"), None).is_err());
+        let koreksi = jam_edit("13:18:23", "13:25:44", "13:25:46", SELESAI, Some("13:20"), None).unwrap();
+        assert_eq!((koreksi.tiba.as_str(), koreksi.kembali.as_str(), koreksi.status.as_str(), koreksi.berubah), ("13:20:00", "13:25:46", SELESAI, true));
+        let telat = jam_edit("13:18:23", "13:25:00", "", SAMPAI_TOKO, Some("14:00"), None).unwrap();
+        assert_eq!((telat.tiba.as_str(), telat.status.as_str(), telat.berubah), ("14:00:00", SAMPAI_TOKO, true));
+        let tetap = jam_edit("13:18:23", "bukan-jam", "", MENUNGGU, None, None).unwrap();
+        assert_eq!((tetap.tiba.as_str(), tetap.berubah), ("bukan-jam", false));
     }
 
     #[test]
