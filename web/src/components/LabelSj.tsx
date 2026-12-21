@@ -55,7 +55,7 @@ function Lembar({ detail, ukuran, rangkap, halaman, isi, mulai }: { detail: Deta
         </tbody>
       </table>
       <div className="mt-auto">
-        <p className="mb-[3mm] text-[8.5pt]">Jam Sampai Gudang: ____________________</p>
+        <p className="mb-[3mm] text-[8.5pt]">Jam Sampai Toko: ____________________</p>
         <div className="grid grid-cols-2 gap-[4mm] text-center text-[8pt]">
           <div><p>Sprinter</p><div className="mt-[10mm] border-t border-black pt-[0.5mm]">{surat.sprinter}</div></div>
           <div><p>Penerima</p><div className="mt-[10mm] border-t border-black pt-[0.5mm]">Nama &amp; TTD</div></div>
