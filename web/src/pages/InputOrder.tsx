@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
 import { flushSync } from "react-dom";
 import { Panel } from "../components/Bagian";
 import { AreaCetak, LembarSj, type DetailSj, type Ukuran } from "../components/LabelSj";
@@ -141,10 +141,23 @@ function gabungBaru(d: Ringkas, baru: Map<string, { surat: SuratJalan; sampai: n
 }
 
 const HARI = ["MINGGU", "SENIN", "SELASA", "RABU", "KAMIS", "JUMAT", "SABTU"];
+const MAKS_ORDER = 100;
 const kontrol = "min-h-11 w-full rounded-[10px] border border-garis-tebal bg-white px-3 py-2 text-base focus-visible:border-teks";
+
+interface BarisOrder {
+  id: number;
+  order: string;
+  picker: string;
+}
 
 export function pecahOrder(teks: string): string[] {
   return teks.split(/[\s,;]+/).map((o) => o.trim()).filter(Boolean);
+}
+
+function rapikanEkor(rows: BarisOrder[]): BarisOrder[] {
+  const hasil = [...rows];
+  while (hasil.length > 1 && !hasil[hasil.length - 1].order.trim() && !hasil[hasil.length - 2].order.trim()) hasil.pop();
+  return hasil;
 }
 
 function useJam() {
@@ -280,7 +293,9 @@ export default function InputOrder() {
   const [data, setData] = useState<Ringkas | null>(null);
   const [galat, setGalat] = useState("");
   const [tanggal, setTanggal] = useState("");
-  const [teks, setTeks] = useState("");
+  const idBaris = useRef(2);
+  const barisBaru = (): BarisOrder => ({ id: idBaris.current++, order: "", picker: "" });
+  const [baris, setBaris] = useState<BarisOrder[]>([{ id: 1, order: "", picker: "" }]);
   const [sprinter, setSprinter] = useState("");
   const [kirim, setKirim] = useState(false);
   const [hasil, setHasil] = useState<{ jenis: "ok" | "err"; teks: string } | null>(null);
@@ -297,8 +312,6 @@ export default function InputOrder() {
   const ukuran: Ukuran = "120";
   const [cari, setCari] = useState("");
   const [edit, setEdit] = useState<SuratJalan | null>(null);
-  const [bawaan, setBawaan] = useState<string[]>([]);
-  const [per, setPer] = useState<Record<string, string[]>>({});
   const [daftarPicker, setDaftarPicker] = useState<string[]>([]);
   const jam = useJam();
   const baru = useRef(new Map<string, { surat: SuratJalan; sampai: number }>());
@@ -321,7 +334,22 @@ export default function InputOrder() {
     api.ambil<string[]>("/api/admin/picker").then(setDaftarPicker).catch(() => setDaftarPicker([]));
   }, []);
 
-  const orders = useMemo(() => pecahOrder(teks), [teks]);
+  const orders = useMemo(() => baris.map((b) => b.order.trim()).filter(Boolean), [baris]);
+  const unik = useMemo(() => [...new Set(orders)], [orders]);
+  const infoBaris = useMemo(() => {
+    const peta = new Map<number, { salahOrder: boolean; pesan: string }>();
+    const terlihat = new Set<string>();
+    for (const b of baris) {
+      const o = b.order.trim();
+      if (!o) continue;
+      const tidakValid = !/^\d{3,}$/.test(o);
+      const ganda = !tidakValid && terlihat.has(o);
+      if (!tidakValid) terlihat.add(o);
+      const pesan = tidakValid ? "Nomor pesanan tidak valid" : ganda ? "Nomor pesanan ganda" : !b.picker ? "Picker belum dipilih" : "";
+      peta.set(b.id, { salahOrder: tidakValid || ganda, pesan });
+    }
+    return peta;
+  }, [baris]);
 
   // Ambil nama konsumen lebih awal supaya surat jalan bisa langsung dicetak sesudah simpan.
   useEffect(() => {
@@ -342,13 +370,46 @@ export default function InputOrder() {
   }, [orders]);
   const tidakValid = orders.filter((o) => !/^\d{3,}$/.test(o));
   const ganda = orders.filter((o, i) => orders.indexOf(o) !== i);
-  const unik = useMemo(() => [...new Set(orders)], [orders]);
-  const pickerUntuk = (o: string) => per[o] ?? bawaan;
-  const tanpaPicker = unik.filter((o) => !pickerUntuk(o).length);
+  const tanpaPicker = baris.filter((b) => b.order.trim() && !b.picker).length;
   const hari = tanggal ? HARI[new Date(`${tanggal}T00:00:00`).getDay()] : "";
   const sjBerikut = data && tanggal ? `SJ-RTL-${tanggal.slice(2, 4)}${tanggal.slice(5, 7)}${tanggal.slice(8, 10)}-${String(data.urutan).padStart(3, "0")}` : "";
   const aktif = data?.sprinter.filter((s) => s.aktif) ?? [];
-  const bisaKirim = !kirim && orders.length > 0 && orders.length <= 100 && !tidakValid.length && !ganda.length && !!sprinter && !!tanggal && tanpaPicker.length === 0;
+  const bisaTambahBaris = orders.length < MAKS_ORDER && baris.length < MAKS_ORDER + 1;
+  const bisaKirim = !kirim && orders.length > 0 && orders.length <= MAKS_ORDER && !tidakValid.length && !ganda.length && tanpaPicker === 0 && !!sprinter && !!tanggal;
+
+  const ubahOrder = (id: number, nilai: string) => {
+    setBaris((rows) => {
+      let baru = rows.map((b) => (b.id === id ? { ...b, order: nilai, picker: nilai.trim() ? b.picker : "" } : b));
+      if (!nilai.trim()) baru = rapikanEkor(baru);
+      const akhir = baru[baru.length - 1];
+      if (akhir?.order.trim() && baru.filter((b) => b.order.trim()).length < MAKS_ORDER) baru = [...baru, barisBaru()];
+      return baru;
+    });
+  };
+  const ubahPicker = (id: number, picker: string) => setBaris((rows) => rows.map((b) => (b.id === id ? { ...b, picker } : b)));
+  const tambahBaris = () => setBaris((rows) => (rows.length >= MAKS_ORDER + 1 || rows.filter((b) => b.order.trim()).length >= MAKS_ORDER ? rows : [...rows, barisBaru()]));
+  const hapusBaris = (id: number) => {
+    setBaris((rows) => {
+      const sisa = rapikanEkor(rows.filter((b) => b.id !== id));
+      if (!sisa.length) return [barisBaru()];
+      const akhir = sisa[sisa.length - 1];
+      return akhir.order.trim() && sisa.filter((b) => b.order.trim()).length < MAKS_ORDER ? [...sisa, barisBaru()] : sisa;
+    });
+  };
+  const tempelOrder = (e: ClipboardEvent<HTMLInputElement>, id: number) => {
+    const token = pecahOrder(e.clipboardData.getData("text"));
+    if (token.length <= 1) return;
+    e.preventDefault();
+    setBaris((rows) => {
+      const posisi = rows.findIndex((b) => b.id === id);
+      if (posisi < 0) return rows;
+      const pengganti: BarisOrder[] = token.map((order, i) => ({ id: i === 0 ? rows[posisi].id : barisBaru().id, order, picker: "" }));
+      const hasil = [...rows.slice(0, posisi), ...pengganti, ...rows.slice(posisi + 1)];
+      const akhir = hasil[hasil.length - 1];
+      if (akhir.order.trim() && hasil.filter((b) => b.order.trim()).length < MAKS_ORDER) hasil.push(barisBaru());
+      return hasil;
+    });
+  };
 
   // Cetak hanya menunggu Ginee kalau masih ada nama yang kosong.
   const tungguNama = !!pratinjau && ambilGinee === pratinjau.surat.sj && pratinjau.item.some((i) => !i.konsumen);
@@ -375,7 +436,7 @@ export default function InputOrder() {
       item: unik.map((o) => ({ order: o, konsumen: namaKonsumen[o] ?? "", qty: "" })),
     });
     try {
-      const r = await api.kirimJson<{ sj?: string; keluar?: string; jumlah?: number; duplikat?: Duplikat[] } & Partial<DetailSj>>("/api/admin/order", { tanggal, sprinter, orders, picker: orders.map((o) => pickerUntuk(o).join(", ")) });
+      const r = await api.kirimJson<{ sj?: string; keluar?: string; jumlah?: number; duplikat?: Duplikat[] } & Partial<DetailSj>>("/api/admin/order", { tanggal, sprinter, orders, picker: baris.filter((b) => b.order.trim()).map((b) => b.picker) });
       if (r.duplikat?.length) {
         setPratinjau(null);
         setDuplikat(r.duplikat);
@@ -384,9 +445,7 @@ export default function InputOrder() {
       }
       const pesan = `${r.sj} tersimpan: ${r.jumlah} order, keluar ${r.keluar}.`;
       setHasil({ jenis: "ok", teks: `${pesan} Mengambil data Ginee...` });
-      setTeks("");
-      setBawaan([]);
-      setPer({});
+      setBaris([barisBaru()]);
       segarkanData();
       const surat = r.surat;
       // Tampilkan langsung dari balasan simpan, tanpa menunggu muat ulang.
@@ -450,19 +509,81 @@ export default function InputOrder() {
               <input className={`${kontrol} bg-neutral-50 font-mono`} value={jam} readOnly tabIndex={-1} />
             </label>
           </div>
-          <label className="mt-3 flex flex-col gap-1.5 text-sm font-semibold text-redup">
-            Nomor pesanan (pisahkan dengan baris baru, spasi, atau koma)
-            <textarea className={`${kontrol} min-h-40 font-mono`} value={teks} onChange={(e) => setTeks(e.target.value)} placeholder={"2608011234567\n2608017654321"} spellCheck={false} />
-          </label>
-          <div className="mt-3 text-sm font-semibold text-redup">
-            {unik.length ? (
-              <PickerPerNopes idAwal="isian-picker" judul={`Picker per nomor pesanan (${unik.length} nopes)`} orders={unik} daftar={daftarPicker} bawaan={bawaan} onBawaan={setBawaan} per={per} onPer={setPer} />
-            ) : (
-              <>
-                <span>Picker</span>
-                <p className="mt-1.5 rounded-[10px] bg-neutral-50 px-3 py-2.5 text-sm font-medium">Isi nomor pesanan dulu, lalu pilih picker untuk tiap nopes.</p>
-              </>
-            )}
+          <div className="mt-4">
+            <div className="hidden gap-2 px-0.5 pb-1.5 text-xs font-bold uppercase tracking-wide text-redup sm:grid sm:grid-cols-[11rem_minmax(0,1fr)_2.5rem]">
+              <span>No order</span>
+              <span>Picker</span>
+              <span />
+            </div>
+            <div className="flex flex-col gap-2.5 sm:gap-2">
+              {baris.map((b, i) => {
+                const info = infoBaris.get(b.id);
+                const pesan = info?.pesan ?? "";
+                const isi = b.order.trim();
+                const salahOrder = info?.salahOrder ?? false;
+                const salahPicker = pesan === "Picker belum dipilih";
+                const tombolHapus = (kelas: string) => (
+                  <button
+                    type="button"
+                    aria-label={`Hapus baris ${i + 1}`}
+                    disabled={!isi}
+                    onClick={() => hapusBaris(b.id)}
+                    className={`${kelas} place-items-center rounded-[10px] text-redup ${isi ? "cursor-pointer hover:bg-neutral-100 hover:text-bahaya-teks" : "cursor-default opacity-30"}`}
+                  >
+                    <svg viewBox="0 0 24 24" className="size-[18px]" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 6h18" /><path d="M8 6V4h8v2" /><path d="M19 6l-1 14H6L5 6" /><path d="M10 11v6" /><path d="M14 11v6" /></svg>
+                  </button>
+                );
+                return (
+                  <div key={b.id} className="rounded-[10px] border border-garis p-3 sm:border-0 sm:p-0">
+                    <div className="mb-1.5 flex items-center justify-between sm:hidden">
+                      <span className="text-xs font-bold uppercase tracking-wide text-redup">Order {i + 1}</span>
+                      {tombolHapus("grid size-8")}
+                    </div>
+                    <div className="grid gap-2 sm:grid-cols-[11rem_minmax(0,1fr)_2.5rem] sm:items-start">
+                      <input
+                        value={b.order}
+                        onChange={(e) => ubahOrder(b.id, e.target.value)}
+                        onPaste={(e) => tempelOrder(e, b.id)}
+                        placeholder="2608011234567"
+                        inputMode="numeric"
+                        autoComplete="off"
+                        spellCheck={false}
+                        aria-label={`Nomor order baris ${i + 1}`}
+                        aria-invalid={salahOrder || undefined}
+                        className={`${kontrol} min-w-0 font-mono placeholder:text-neutral-400 ${salahOrder ? "border-bahaya-teks ring-1 ring-bahaya-teks" : ""}`}
+                      />
+                      <label className="flex min-w-0 flex-col gap-1.5">
+                        <span className="text-xs font-semibold text-redup sm:sr-only">Picker</span>
+                        <select
+                          value={b.picker}
+                          onChange={(e) => ubahPicker(b.id, e.target.value)}
+                          aria-label={`Picker untuk baris ${i + 1}`}
+                          aria-invalid={salahPicker || undefined}
+                          className={`${kontrol} min-w-0 ${b.picker ? "" : "text-neutral-500"} ${salahPicker ? "border-bahaya-teks ring-1 ring-bahaya-teks" : ""}`}
+                        >
+                          <option value="">Pilih picker</option>
+                          {daftarPicker.map((n) => <option key={n} value={n}>{n}</option>)}
+                        </select>
+                      </label>
+                      {tombolHapus("hidden h-11 w-10 sm:grid")}
+                    </div>
+                    {pesan && <p className="mt-1.5 text-xs font-medium text-bahaya-teks sm:pl-[11.5rem]">{pesan}</p>}
+                  </div>
+                );
+              })}
+            </div>
+            <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-2">
+              <button
+                type="button"
+                onClick={tambahBaris}
+                disabled={!bisaTambahBaris}
+                className="inline-flex min-h-10 w-full cursor-pointer items-center justify-center gap-1.5 rounded-[10px] border border-garis-tebal bg-white px-3.5 text-sm font-semibold hover:bg-neutral-100 disabled:cursor-default disabled:opacity-40 sm:w-auto"
+              >
+                <svg viewBox="0 0 24 24" className="size-[15px]" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+                Tambah baris
+              </button>
+              <span className="w-full text-xs font-medium text-redup sm:w-auto">Baris kosong baru muncul otomatis selama baris terakhir terisi.</span>
+            </div>
           </div>
           <label className="mt-3 flex flex-col gap-1.5 text-sm font-semibold text-redup">
             Sprinter
@@ -474,10 +595,10 @@ export default function InputOrder() {
           <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-[10px] bg-neutral-50 px-3 py-2.5 text-sm">
             <span><b className="font-mono">{orders.length}</b> order</span>
             <span>Surat jalan: <b className="font-mono">{sjBerikut}</b></span>
-            {orders.length > 100 && <span className="font-semibold text-merek-teks">Maksimal 100 order</span>}
+            {orders.length > MAKS_ORDER && <span className="font-semibold text-merek-teks">Maksimal 100 order</span>}
             {tidakValid.length > 0 && <span className="font-semibold text-merek-teks">Tidak valid: {tidakValid.slice(0, 5).join(", ")}{tidakValid.length > 5 ? "..." : ""}</span>}
             {ganda.length > 0 && <span className="font-semibold text-merek-teks">Ganda: {[...new Set(ganda)].join(", ")}</span>}
-            {orders.length > 0 && tanpaPicker.length > 0 && <span className="font-semibold text-merek-teks">{tanpaPicker.length} nopes belum ada picker</span>}
+            {orders.length > 0 && tanpaPicker > 0 && <span className="font-semibold text-merek-teks">{tanpaPicker} nopes belum ada picker</span>}
           </div>
           {hasil && (
             <p role={hasil.jenis === "err" ? "alert" : "status"} className={`mt-3 rounded-[10px] border px-4 py-3 font-medium ${hasil.jenis === "ok" ? "border-[#a7d7b5] bg-ok-muda text-ok-teks" : "border-[#f1b8b4] bg-bahaya-muda text-bahaya-teks"}`}>{hasil.teks}</p>
