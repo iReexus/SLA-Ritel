@@ -15,6 +15,8 @@ function EditOrder({ surat, daftarPicker, daftarSprinter, onTutup, onSelesai }: 
   const [bawaan, setBawaan] = useState<string[]>([]);
   const [per, setPer] = useState<Record<string, string[]>>({});
   const [sprinter, setSprinter] = useState(surat.sprinter);
+  const [tiba, setTiba] = useState(surat.tiba ?? "");
+  const [kembali, setKembali] = useState(surat.kembali ?? "");
   const [galat, setGalat] = useState("");
   const [kirim, setKirim] = useState(false);
   const orders = pecahOrder(teks);
@@ -44,7 +46,7 @@ function EditOrder({ surat, daftarPicker, daftarSprinter, onTutup, onSelesai }: 
     setGalat("");
     try {
       const pickerOrder = Object.fromEntries(tambahan.map((o) => [o, (per[o] ?? bawaan).join(", ")]));
-      await api.kirimJson("/api/admin/sj-edit", { sj: surat.sj, orders, pickerOrder, sprinter, ...(bawaan.length ? { picker: bawaan.join(", ") } : {}) });
+      await api.kirimJson("/api/admin/sj-edit", { sj: surat.sj, orders, pickerOrder, sprinter, tiba: tiba.trim(), kembali: kembali.trim(), ...(bawaan.length ? { picker: bawaan.join(", ") } : {}) });
       onSelesai();
     } catch (e) {
       setGalat(e instanceof Error ? e.message : "Gagal menyimpan");
@@ -64,15 +66,31 @@ function EditOrder({ surat, daftarPicker, daftarSprinter, onTutup, onSelesai }: 
         )}
         <p className="mt-1.5 text-xs font-medium text-redup">Order yang sudah ada tetap dengan picker-nya.</p>
       </div>
-      <label htmlFor="edit-sprinter" className="mt-3 block text-sm font-semibold">
-        Sprinter
-        <select id="edit-sprinter" value={sprinter} onChange={(e) => setSprinter(e.target.value)} className={`${kontrol} mt-1.5`}>
-          {opsiSprinter.map((n) => (
-            <option key={n} value={n}>{n}</option>
-          ))}
-        </select>
-      </label>
-      {sprinter !== surat.sprinter && <p className="mt-1.5 text-xs font-medium text-redup">Jam keluar, sampai toko, dan sampai gudang tidak berubah.</p>}
+      <div className="mt-3 grid grid-cols-2 items-end gap-x-2 gap-y-2.5 sm:grid-cols-3 sm:gap-x-3">
+        <label htmlFor="edit-sprinter" className="col-span-2 flex flex-col gap-1.5 text-sm font-semibold sm:col-span-1">
+          Sprinter
+          <select id="edit-sprinter" value={sprinter} onChange={(e) => setSprinter(e.target.value)} className={kontrol}>
+            {opsiSprinter.map((n) => (
+              <option key={n} value={n}>{n}</option>
+            ))}
+          </select>
+        </label>
+        <label htmlFor="edit-tiba" className="flex flex-col gap-1.5 text-sm font-semibold">
+          Jam sampai toko
+          <span className="relative block">
+            <input id="edit-tiba" value={tiba} onChange={(e) => setTiba(e.target.value)} placeholder="HH:MM" autoComplete="off" spellCheck={false} className={`${kontrol} pr-10 font-mono placeholder:text-neutral-400`} />
+            <svg viewBox="0 0 24 24" className="pointer-events-none absolute right-3 top-1/2 size-[18px] -translate-y-1/2 text-redup" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
+          </span>
+        </label>
+        <label htmlFor="edit-kembali" className="flex flex-col gap-1.5 text-sm font-semibold">
+          Jam sampai gudang
+          <span className="relative block">
+            <input id="edit-kembali" value={kembali} onChange={(e) => setKembali(e.target.value)} placeholder="HH:MM" autoComplete="off" spellCheck={false} className={`${kontrol} pr-10 font-mono placeholder:text-neutral-400`} />
+            <svg viewBox="0 0 24 24" className="pointer-events-none absolute right-3 top-1/2 size-[18px] -translate-y-1/2 text-redup" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
+          </span>
+        </label>
+      </div>
+      <p className="mt-1.5 text-xs font-medium text-redup">Keluar {surat.keluar || "-"} · kosongkan jam yang tidak diubah.</p>
       {galat && <p role="alert" className="mt-2 text-sm font-medium text-bahaya-teks">{galat}</p>}
       <div className="mt-4 flex justify-end gap-2">
         <Tombol onClick={onTutup}>Batal</Tombol>
