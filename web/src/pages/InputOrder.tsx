@@ -10,14 +10,16 @@ import { useSegarOtomatis } from "../lib/segar";
 import { labelTanggal, pecahPicker } from "../lib/sla";
 import type { SuratJalan } from "../lib/tipe";
 
-function EditOrder({ surat, daftarPicker, onTutup, onSelesai }: { surat: SuratJalan; daftarPicker: string[]; onTutup: () => void; onSelesai: () => void }) {
+function EditOrder({ surat, daftarPicker, daftarSprinter, onTutup, onSelesai }: { surat: SuratJalan; daftarPicker: string[]; daftarSprinter: { nama: string; aktif: boolean }[]; onTutup: () => void; onSelesai: () => void }) {
   const [teks, setTeks] = useState(surat.orders.join("\n"));
   const [bawaan, setBawaan] = useState<string[]>([]);
   const [per, setPer] = useState<Record<string, string[]>>({});
+  const [sprinter, setSprinter] = useState(surat.sprinter);
   const [galat, setGalat] = useState("");
   const [kirim, setKirim] = useState(false);
   const orders = pecahOrder(teks);
   const tambahan = [...new Set(orders.filter((o) => !surat.orders.includes(o)))];
+  const opsiSprinter = [...new Set([surat.sprinter, ...daftarSprinter.filter((s) => s.aktif).map((s) => s.nama)])];
 
   useEffect(() => {
     let batal = false;
@@ -42,7 +44,7 @@ function EditOrder({ surat, daftarPicker, onTutup, onSelesai }: { surat: SuratJa
     setGalat("");
     try {
       const pickerOrder = Object.fromEntries(tambahan.map((o) => [o, (per[o] ?? bawaan).join(", ")]));
-      await api.kirimJson("/api/admin/sj-edit", { sj: surat.sj, orders, pickerOrder, ...(bawaan.length ? { picker: bawaan.join(", ") } : {}) });
+      await api.kirimJson("/api/admin/sj-edit", { sj: surat.sj, orders, pickerOrder, sprinter, ...(bawaan.length ? { picker: bawaan.join(", ") } : {}) });
       onSelesai();
     } catch (e) {
       setGalat(e instanceof Error ? e.message : "Gagal menyimpan");
@@ -62,6 +64,15 @@ function EditOrder({ surat, daftarPicker, onTutup, onSelesai }: { surat: SuratJa
         )}
         <p className="mt-1.5 text-xs font-medium text-redup">Order yang sudah ada tetap dengan picker-nya.</p>
       </div>
+      <label htmlFor="edit-sprinter" className="mt-3 block text-sm font-semibold">
+        Sprinter
+        <select id="edit-sprinter" value={sprinter} onChange={(e) => setSprinter(e.target.value)} className={`${kontrol} mt-1.5`}>
+          {opsiSprinter.map((n) => (
+            <option key={n} value={n}>{n}</option>
+          ))}
+        </select>
+      </label>
+      {sprinter !== surat.sprinter && <p className="mt-1.5 text-xs font-medium text-redup">Jam keluar, sampai toko, dan sampai gudang tidak berubah.</p>}
       {galat && <p role="alert" className="mt-2 text-sm font-medium text-bahaya-teks">{galat}</p>}
       <div className="mt-4 flex justify-end gap-2">
         <Tombol onClick={onTutup}>Batal</Tombol>
@@ -532,6 +543,7 @@ export default function InputOrder() {
         <EditOrder
           surat={edit}
           daftarPicker={daftarPicker}
+          daftarSprinter={data.sprinter}
           onTutup={() => setEdit(null)}
           onSelesai={() => {
             setEdit(null);

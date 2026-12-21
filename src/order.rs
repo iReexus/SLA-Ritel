@@ -478,6 +478,9 @@ pub struct EditOrder {
     /// Picker per nomor pesanan yang ditambah. Diutamakan di atas `picker`.
     #[serde(default, rename = "pickerOrder")]
     picker_order: HashMap<String, String>,
+    /// Sprinter baru untuk surat jalan ini. Kosong = tetap.
+    #[serde(default)]
+    sprinter: Option<String>,
 }
 
 /// Picker yang ditulis untuk order baru hasil edit. Order lama tidak disentuh.
@@ -518,14 +521,23 @@ pub async fn edit_order(State(g): St, headers: HeaderMap, Json(isi): Json<EditOr
     wajib_admin(&g, &headers)?;
     let baru: Vec<String> = isi.orders.iter().map(|o| normal_order(o)).filter(|o| !o.is_empty()).collect();
     let _kunci = g.kunci_tulis.lock().await;
-    let (log, tabel, info) = tokio::try_join!(
+    let (log, daftar_sprinter, tabel, info) = tokio::try_join!(
         g.surat_jalan(),
+        g.sprinter(),
         async { Ok::<_, AppError>(g.sheets.get(&rentang(TAB_SLA, "A1:L")).await?) },
         async { g.sheets.info_tab().await.map_err(AppError::from) },
     )?;
     let s = log.iter().find(|s| s.sj == isi.sj.trim()).ok_or_else(|| AppError::tidak_ada("Surat jalan tidak ditemukan"))?;
     let (hapus, tambah) = selisih_edit(&s.orders, &baru).map_err(AppError::salah)?;
-    if hapus.is_empty() && tambah.is_empty() {
+    let sprinter = match isi.sprinter.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
+        Some(n) => nama_bersih(n).ok_or_else(|| AppError::salah("Nama sprinter hanya huruf, angka, spasi, titik, maksimal 30 karakter"))?,
+        None => s.sprinter.clone(),
+    };
+    let ganti_sprinter = sprinter != s.sprinter;
+    if ganti_sprinter && !daftar_sprinter.iter().any(|x| x.nama == sprinter && x.aktif) {
+        return Err(AppError::salah("Sprinter tidak ditemukan atau tidak aktif"));
+    }
+    if hapus.is_empty() && tambah.is_empty() && !ganti_sprinter {
         return ok(json!({ "ditambah": 0, "dihapus": 0 }));
     }
     let peta: HashMap<String, usize> = tabel.iter().enumerate().skip(1).map(|(i, b)| (normal_order(sel(b, 2)), i + 1)).filter(|(o, _)| !o.is_empty()).collect();
@@ -550,7 +562,7 @@ pub async fn edit_order(State(g): St, headers: HeaderMap, Json(isi): Json<EditOr
         let n = tambah.len();
         let kolom = |isi: Value| vec![vec![isi]; n];
         tulis.push((rentang(TAB_SLA, &format!("A{mulai}:C{akhir}")), tambah.iter().map(|o| vec![json!(serial_tanggal(tanggal)), json!(nama_hari(tanggal)), nilai_order(o)]).collect()));
-        tulis.push((rentang(TAB_SLA, &format!("I{mulai}:J{akhir}")), vec![vec![json!(pecahan_hari(&s.keluar)), json!(s.sprinter)]; n]));
+        tulis.push((rentang(TAB_SLA, &format!("I{mulai}:J{akhir}")), vec![vec![json!(pecahan_hari(&s.keluar)), json!(sprinter)]; n]));
         tulis.push((rentang(TAB_SLA, &format!("L{mulai}:L{akhir}")), picker.iter().map(|p| vec![json!(p)]).collect()));
         tulis.push((rentang(TAB_SLA, &format!("U{mulai}:U{akhir}")), kolom(json!(s.sj))));
         if !s.tiba.is_empty() {
@@ -559,6 +571,14 @@ pub async fn edit_order(State(g): St, headers: HeaderMap, Json(isi): Json<EditOr
         if !s.kembali.is_empty() {
             tulis.push((rentang(TAB_SLA, &format!("S{mulai}:S{akhir}")), kolom(json!(pecahan_hari(&s.kembali)))));
         }
+    }
+    if ganti_sprinter {
+        for o in &baru {
+            if let Some(&b) = peta.get(o) {
+                tulis.push((rentang(TAB_SLA, &format!("J{b}")), vec![vec![json!(sprinter)]]));
+            }
+        }
+        tulis.push((rentang(TAB_SJ, &format!("D{}", s.baris)), vec![vec![json!(sprinter)]]));
     }
     let daftar = baru.join(",");
     tulis.push((rentang(TAB_SJ, &format!("E{0}:F{0}", s.baris)), vec![vec![json!(daftar), json!(baru.len())]]));
@@ -575,7 +595,12 @@ pub async fn edit_order(State(g): St, headers: HeaderMap, Json(isi): Json<EditOr
     }
     g.buang_sla().await;
     let detail = format!("tambah: {} · hapus: {}", if tambah.is_empty() { "-".into() } else { tambah.join(",") }, if hapus.is_empty() { "-".into() } else { hapus.join(",") });
-    g.catat("ADMIN", "EDIT_ORDER", &s.sj, &daftar, &detail).await;
+    if !tambah.is_empty() || !hapus.is_empty() {
+        g.catat("ADMIN", "EDIT_ORDER", &s.sj, &daftar, &detail).await;
+    }
+    if ganti_sprinter {
+        g.catat("ADMIN", "EDIT_SPRINTER_SJ", &s.sj, &daftar, &format!("{} -> {}", s.sprinter, sprinter)).await;
+    }
     if s.status == SELESAI && !tambah.is_empty() {
         let hasil = async { lengkapi_ginee(&g, &tambah, &g.baris_order().await?).await };
         if let Err(e) = hasil.await {
