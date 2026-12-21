@@ -260,6 +260,8 @@ export default function InputOrder() {
   const [pratinjau, setPratinjau] = useState<DetailSj | null>(null);
   // Surat jalan yang nama konsumennya masih diambil dari Ginee. Cetak menunggu ini.
   const [ambilGinee, setAmbilGinee] = useState<string | null>(null);
+  // Pratinjau dibuka sebelum server selesai menyimpan; Cetak menunggu nomor SJ resmi.
+  const [menyimpanSj, setMenyimpanSj] = useState(false);
   // Nama konsumen dari Ginee, diambil sejak nopes diketik (sebelum disimpan).
   const [namaKonsumen, setNamaKonsumen] = useState<Record<string, string>>({});
   const sudahDicari = useRef(new Set<string>());
@@ -321,6 +323,7 @@ export default function InputOrder() {
 
   // Cetak hanya menunggu Ginee kalau masih ada nama yang kosong.
   const tungguNama = !!pratinjau && ambilGinee === pratinjau.surat.sj && pratinjau.item.some((i) => !i.konsumen);
+  const labelCetak = menyimpanSj ? "Menyimpan surat jalan..." : tungguNama ? "Mengambil nama konsumen..." : "Cetak 2 rangkap";
 
   const ambilDetail = (sj: string) => api.ambil<DetailSj>(`/api/admin/sj/${encodeURIComponent(sj)}`);
 
@@ -336,9 +339,16 @@ export default function InputOrder() {
     setKirim(true);
     setHasil(null);
     setDuplikat([]);
+    // Buka pratinjau langsung dari isian form supaya tidak menunggu server.
+    setMenyimpanSj(true);
+    setPratinjau({
+      surat: { sj: sjBerikut, tanggal, keluar: jam, sprinter, orders: unik, jumlah: unik.length, status: "", tiba: "", kembali: "", dibuat: "" },
+      item: unik.map((o) => ({ order: o, konsumen: namaKonsumen[o] ?? "", qty: "" })),
+    });
     try {
       const r = await api.kirimJson<{ sj?: string; keluar?: string; jumlah?: number; duplikat?: Duplikat[] } & Partial<DetailSj>>("/api/admin/order", { tanggal, sprinter, orders, picker: orders.map((o) => pickerUntuk(o).join(", ")) });
       if (r.duplikat?.length) {
+        setPratinjau(null);
         setDuplikat(r.duplikat);
         setHasil({ jenis: "err", teks: `${r.duplikat.length} nomor pesanan sudah pernah diinput. Batch tidak disimpan.` });
         return;
@@ -355,7 +365,8 @@ export default function InputOrder() {
         baru.current.set(surat.sj, { surat, sampai: Date.now() + UMUR_BARU });
         setData((d) => (d ? gabungBaru(d, baru.current) : d));
       }
-      if (surat && r.item) setPratinjau({ surat, item: r.item.map((i) => ({ ...i, konsumen: i.konsumen || namaKonsumen[i.order] || "" })) });
+      if (surat && r.item) setPratinjau((p) => ({ surat, item: r.item!.map((i) => ({ ...i, konsumen: i.konsumen || namaKonsumen[i.order] || p?.item.find((x) => x.order === i.order)?.konsumen || "" })) }));
+      else setPratinjau(null);
       if (surat) setAmbilGinee(surat.sj);
       api
         .kirimJson<{ item: DetailSj["item"]; kurang: string[] }>("/api/admin/order/ginee", { orders: surat?.orders ?? orders })
@@ -367,9 +378,11 @@ export default function InputOrder() {
         .catch((e: unknown) => setHasil({ jenis: "ok", teks: `${pesan} Data Ginee belum terambil (${e instanceof Error ? e.message : "galat"}), akan dicoba lagi saat Sampai Gudang.` }))
         .finally(() => setAmbilGinee((s) => (s === surat?.sj ? null : s)));
     } catch (e) {
+      setPratinjau(null);
       setHasil({ jenis: "err", teks: e instanceof Error ? e.message : "Gagal menyimpan" });
     } finally {
       setKirim(false);
+      setMenyimpanSj(false);
     }
   };
 
@@ -512,11 +525,11 @@ export default function InputOrder() {
         <Modal judul={`Surat jalan ${pratinjau.surat.sj}`} onTutup={() => setPratinjau(null)}>
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <span className="text-sm font-medium text-redup">Label 100 x 120 mm</span>
-            <Tombol varian="utama" disabled={tungguNama} onClick={() => cetakSekarang(pratinjau)}>
-              {tungguNama ? "Mengambil nama konsumen..." : "Cetak 2 rangkap"}
+            <Tombol varian="utama" disabled={menyimpanSj || tungguNama} onClick={() => cetakSekarang(pratinjau)}>
+              {labelCetak}
             </Tombol>
           </div>
-          {ambilGinee !== pratinjau.surat.sj && pratinjau.item.some((i) => !i.konsumen) && (
+          {!menyimpanSj && ambilGinee !== pratinjau.surat.sj && pratinjau.item.some((i) => !i.konsumen) && (
             <p role="status" className="mb-4 rounded-[10px] border border-[#efd2a8] bg-waspada-muda px-4 py-3 text-sm font-medium text-waspada">
               Nama konsumen belum ada di Ginee untuk {pratinjau.item.filter((i) => !i.konsumen).length} order, jadi tercetak "-". Nama akan terisi di data saat Sampai Gudang.
             </p>

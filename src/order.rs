@@ -270,29 +270,44 @@ pub async fn kirim_order(State(g): St, headers: HeaderMap, Json(isi): Json<Kirim
     }
 
     let _kunci = g.kunci_tulis.lock().await;
-    // Satu batchGet untuk Log_SuratJalan, Master_Sprinter, _Sistem dan kolom A, C, J
-    // "data sla" (bukan A:J penuh), berjalan paralel dengan info tab.
-    let kolom_sla = [rentang(TAB_SLA, "A1:A"), rentang(TAB_SLA, "C1:C"), rentang(TAB_SLA, "J1:J")];
+    // Satu batchGet untuk Log_SuratJalan, Master_Sprinter, _Sistem dan kolom A, C
+    // "data sla" (bukan A:J penuh), berjalan paralel dengan info tab. Kolom J (sprinter)
+    // hanya dibaca untuk baris yang ganda, supaya simpan tidak membaca 1 kolom penuh lagi.
+    let kolom_sla = [rentang(TAB_SLA, "A1:A"), rentang(TAB_SLA, "C1:C")];
     let ((papan, kolom), info) = tokio::try_join!(g.papan_segar(&kolom_sla), async { g.sheets.info_tab().await.map_err(AppError::from) })?;
     let (daftar_sprinter, log, sistem) = (&papan.sprinter, &papan.surat, &papan.sistem);
-    let tabel = gabung_kolom(&kolom, &[0, 2, 9]);
+    let tabel = gabung_kolom(&kolom, &[0, 2]);
     if !daftar_sprinter.iter().any(|s| s.nama == sprinter && s.aktif) {
         return Err(AppError::salah("Sprinter tidak terdaftar atau tidak aktif"));
     }
 
     let sj_order: HashMap<&str, &SuratJalan> = log.iter().flat_map(|s| s.orders.iter().map(move |o| (o.as_str(), s))).collect();
-    let di_sheet: HashMap<String, &Vec<String>> = tabel.iter().skip(1).map(|b| (normal_order(sel(b, 2)), b)).filter(|(o, _)| !o.is_empty()).collect();
+    // Nomor baris sheet (mulai 1) per order.
+    let di_sheet: HashMap<String, (usize, &Vec<String>)> =
+        tabel.iter().enumerate().skip(1).map(|(i, b)| (normal_order(sel(b, 2)), (i + 1, b))).filter(|(o, _)| !o.is_empty()).collect();
     let mut terlihat = HashSet::new();
     let mut dobel = Vec::new();
+    let mut tanpa_log = Vec::new();
     for o in &orders {
         if !terlihat.insert(o.as_str()) {
             dobel.push(json!({ "order": o, "alasan": "Ganda di input ini" }));
-        } else if let Some(b) = di_sheet.get(o) {
-            let konteks = match sj_order.get(o.as_str()) {
-                Some(s) => json!({ "order": o, "alasan": "Sudah tercatat", "sj": s.sj, "tanggal": s.tanggal, "sprinter": s.sprinter }),
-                None => json!({ "order": o, "alasan": "Sudah ada di data sla", "tanggal": sel(b, 0), "sprinter": sel(b, 9) }),
-            };
-            dobel.push(konteks);
+        } else if let Some(&(baris, b)) = di_sheet.get(o) {
+            match sj_order.get(o.as_str()) {
+                Some(s) => dobel.push(json!({ "order": o, "alasan": "Sudah tercatat", "sj": s.sj, "tanggal": s.tanggal, "sprinter": s.sprinter })),
+                None => {
+                    tanpa_log.push((dobel.len(), baris));
+                    dobel.push(json!({ "order": o, "alasan": "Sudah ada di data sla", "tanggal": sel(b, 0), "sprinter": "" }));
+                }
+            }
+        }
+    }
+    if !tanpa_log.is_empty() {
+        // Sprinter hanya dibaca kalau memang ada order ganda yang tidak tercatat di log.
+        let rentang_j: Vec<String> = tanpa_log.iter().map(|(_, baris)| rentang(TAB_SLA, &format!("J{baris}"))).collect();
+        if let Ok(isi) = g.sheets.get_banyak(&rentang_j).await {
+            for ((posisi, _), nilai) in tanpa_log.iter().zip(isi) {
+                dobel[*posisi]["sprinter"] = json!(nilai.first().map(|b| sel(b, 0)).unwrap_or(""));
+            }
         }
     }
     if !dobel.is_empty() {
