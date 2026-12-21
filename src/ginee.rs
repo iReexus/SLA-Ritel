@@ -123,10 +123,9 @@ async fn riwayat(token: String, wms: String) -> (String, Vec<Value>) {
     (wms, data.ok().and_then(|d| d["records"].as_array().cloned()).unwrap_or_default())
 }
 
-pub async fn cari(token: &str, orders: &[String]) -> Result<HashMap<String, InfoGinee>, String> {
-    if orders.is_empty() {
-        return Ok(HashMap::new());
-    }
+/// Satu permintaan daftar outbound Ginee, dikelompokkan per nomor pesanan
+/// (outbound yang dibatalkan dibuang).
+async fn daftar_keluar(token: &str, orders: &[String]) -> Result<HashMap<String, Vec<Value>>, String> {
     let badan = json!({
         "warehouseIdList": [], "logisticNameList": [], "plateformTypeList": [], "shopIdList": [], "pickingUserIdList": [], "categoryIdList": [],
         "screenTime": "order_time", "screenTimeValues": rentang_waktu(), "bizType": "channel_order_no", "bizNoList": orders.join("\n"),
@@ -142,6 +141,27 @@ pub async fn cari(token: &str, orders: &[String]) -> Result<HashMap<String, Info
             per_order.entry(order).or_default().push(r);
         }
     }
+    Ok(per_order)
+}
+
+/// Nama penerima saja: cukup satu permintaan ke Ginee, tanpa riwayat per order.
+pub async fn cari_nama(token: &str, orders: &[String]) -> Result<HashMap<String, String>, String> {
+    if orders.is_empty() {
+        return Ok(HashMap::new());
+    }
+    Ok(daftar_keluar(token, orders)
+        .await?
+        .into_iter()
+        .map(|(order, daftar)| (order, teks(&daftar[0]["recipient"])))
+        .filter(|(_, nama)| !nama.is_empty())
+        .collect())
+}
+
+pub async fn cari(token: &str, orders: &[String]) -> Result<HashMap<String, InfoGinee>, String> {
+    if orders.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let per_order = daftar_keluar(token, orders).await?;
 
     let mut tugas = JoinSet::new();
     for daftar in per_order.values() {

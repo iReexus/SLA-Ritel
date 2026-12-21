@@ -14,7 +14,7 @@ use crate::{
     auth::{hash_pin, pin_acak},
     dasbor::indeks_sku,
     error::{AppError, Hasil, ok},
-    ginee::{InfoGinee, cari_aman},
+    ginee::{InfoGinee, cari_aman, cari_nama, token_dari},
     gudang::{
         Gudang, MENUNGGU, SAMPAI_TOKO, SEBAGIAN, SELESAI, SuratJalan, TAB_PICKER, TAB_SISTEM, TAB_SJ, TAB_SKU, TAB_SLA, TAB_SPRINTER, aktif_di, normal_order, order_valid,
         peta_baris_order, salin_format, sel,
@@ -144,6 +144,23 @@ pub async fn ginee_order(State(g): St, headers: HeaderMap, Json(isi): Json<Order
         .collect();
     let kurang: Vec<&String> = orders.iter().filter(|o| info.get(*o).is_none_or(|i| i.masuk.is_none() || i.selesai.is_none() || i.konsumen.is_empty())).collect();
     ok(json!({ "item": item, "kurang": kurang }))
+}
+
+/// Nama konsumen dari Ginee untuk nopes yang sedang diketik di Input Order,
+/// sebelum surat jalan disimpan. Hanya membaca; tidak menulis ke sheet.
+pub async fn konsumen_order(State(g): St, headers: HeaderMap, Json(isi): Json<OrderGinee>) -> Hasil<Json<Value>> {
+    wajib_admin(&g, &headers)?;
+    let orders: Vec<String> = isi.orders.iter().map(|o| normal_order(o)).filter(|o| order_valid(o)).take(MAKS_ORDER).collect();
+    if orders.is_empty() {
+        return ok(json!({ "nama": {} }));
+    }
+    let sistem = g.sistem().await?;
+    let token = token_dari(&g, &sistem).ok_or_else(|| AppError::salah("Token Ginee belum diisi di Pengaturan"))?;
+    let nama = tokio::time::timeout(std::time::Duration::from_secs(6), cari_nama(&token, &orders))
+        .await
+        .unwrap_or_else(|_| Err("Ginee tidak merespons dalam 6 detik".to_string()))
+        .map_err(AppError::internal)?;
+    ok(json!({ "nama": nama }))
 }
 
 fn nilai_order(order: &str) -> Value {
