@@ -258,6 +258,8 @@ export default function InputOrder() {
   const [duplikat, setDuplikat] = useState<Duplikat[]>([]);
   const [cetak, setCetak] = useState<DetailSj | null>(null);
   const [pratinjau, setPratinjau] = useState<DetailSj | null>(null);
+  // Surat jalan yang nama konsumennya masih diambil dari Ginee. Cetak menunggu ini.
+  const [ambilGinee, setAmbilGinee] = useState<string | null>(null);
   const ukuran: Ukuran = "120";
   const [cari, setCari] = useState("");
   const [edit, setEdit] = useState<SuratJalan | null>(null);
@@ -330,6 +332,7 @@ export default function InputOrder() {
         setData((d) => (d ? gabungBaru(d, baru.current) : d));
       }
       if (surat && r.item) setPratinjau({ surat, item: r.item });
+      if (surat) setAmbilGinee(surat.sj);
       api
         .kirimJson<{ item: DetailSj["item"]; kurang: string[] }>("/api/admin/order/ginee", { orders: surat?.orders ?? orders })
         .then((g) => {
@@ -337,7 +340,8 @@ export default function InputOrder() {
           if (surat) setPratinjau((p) => (p?.surat.sj === surat.sj ? { surat, item: g.item } : p));
           segarkanData();
         })
-        .catch((e: unknown) => setHasil({ jenis: "ok", teks: `${pesan} Data Ginee belum terambil (${e instanceof Error ? e.message : "galat"}), akan dicoba lagi saat Sampai Gudang.` }));
+        .catch((e: unknown) => setHasil({ jenis: "ok", teks: `${pesan} Data Ginee belum terambil (${e instanceof Error ? e.message : "galat"}), akan dicoba lagi saat Sampai Gudang.` }))
+        .finally(() => setAmbilGinee((s) => (s === surat?.sj ? null : s)));
     } catch (e) {
       setHasil({ jenis: "err", teks: e instanceof Error ? e.message : "Gagal menyimpan" });
     } finally {
@@ -484,8 +488,15 @@ export default function InputOrder() {
         <Modal judul={`Surat jalan ${pratinjau.surat.sj}`} onTutup={() => setPratinjau(null)}>
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <span className="text-sm font-medium text-redup">Label 100 x 120 mm</span>
-            <Tombol varian="utama" onClick={() => cetakSekarang(pratinjau)}>Cetak 2 rangkap</Tombol>
+            <Tombol varian="utama" disabled={ambilGinee === pratinjau.surat.sj} onClick={() => cetakSekarang(pratinjau)}>
+              {ambilGinee === pratinjau.surat.sj ? "Mengambil nama konsumen..." : "Cetak 2 rangkap"}
+            </Tombol>
           </div>
+          {ambilGinee !== pratinjau.surat.sj && pratinjau.item.some((i) => !i.konsumen) && (
+            <p role="status" className="mb-4 rounded-[10px] border border-[#efd2a8] bg-waspada-muda px-4 py-3 text-sm font-medium text-waspada">
+              Nama konsumen belum ada di Ginee untuk {pratinjau.item.filter((i) => !i.konsumen).length} order, jadi tercetak "-". Nama akan terisi di data saat Sampai Gudang.
+            </p>
+          )}
           <div className="flex justify-center rounded-xl bg-neutral-100 p-4">
             <div className="flex flex-col gap-3 [&>div]:shadow-md">
               <LembarSj detail={pratinjau} ukuran={ukuran} />
