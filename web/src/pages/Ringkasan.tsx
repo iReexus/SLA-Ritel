@@ -137,36 +137,34 @@ export default function Ringkasan() {
                 </li>
               </ul>
             </Panel>
-            {k.lewat > 0 && (
-              <Panel judul="Rincian Keterlambatan (Lewat Tepat Waktu)" keterangan='Tips: Klik angka merah di kolom "Jumlah Order" untuk melihat rincian ordernya di tabel bawah.'>
-                <div className="overflow-x-auto">
-                  <table className="w-full text-sm">
-                    <thead className="text-left text-xs uppercase tracking-wide text-redup">
-                      <tr><th className="py-2 pr-3">Rentang Waktu</th><th className="py-2 pr-3">Jumlah Order</th><th className="py-2 pr-3">Rincian Tipe Order</th><th className="py-2 pl-1 text-right whitespace-nowrap">% dari Total</th></tr>
-                    </thead>
-                    <tbody>
-                      {bin.map((b) => {
-                        const aktif = binAktif?.label === b.label;
-                        return (
-                          <tr key={b.label} className={`border-t border-garis ${aktif ? "bg-merek-muda" : ""}`}>
-                            <td className="whitespace-nowrap py-2 pr-3">{b.label}</td>
-                            <td className="py-2 pr-3">
-                              <button type="button" aria-pressed={aktif} title="Klik untuk filter tabel di bawah" className="min-h-8 cursor-pointer whitespace-nowrap rounded-full bg-merek px-3 font-mono text-xs font-bold text-white hover:opacity-90" onClick={() => setBinAktif(aktif ? null : b)}>{fmtAngka(b.jumlah)} →</button>
-                            </td>
-                            <td className="py-2 pr-1">
-                              <div className="flex flex-wrap gap-1">
-                                {b.tipe.length ? b.tipe.map(([t, n]) => <span key={t} className="whitespace-nowrap rounded-md bg-neutral-100 px-1.5 py-0.5 text-xs">{t}: <b>{n}</b></span>) : "-"}
-                              </div>
-                            </td>
-                            <td className="py-2 pl-1 text-right font-mono whitespace-nowrap">{fmtPersen(b.persen)}</td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              </Panel>
-            )}
+            <Panel judul="Rincian Keterlambatan (Lewat Tepat Waktu)" keterangan='Tips: Klik angka merah di kolom "Jumlah Order" untuk melihat rincian ordernya di tabel bawah.'>
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead className="text-left text-xs uppercase tracking-wide text-redup">
+                    <tr><th className="py-2 pr-3">Rentang Waktu</th><th className="py-2 pr-3">Jumlah Order</th><th className="py-2 pr-3">Rincian Tipe Order</th><th className="py-2 pl-1 text-right whitespace-nowrap">% dari Total</th></tr>
+                  </thead>
+                  <tbody>
+                    {bin.map((b) => {
+                      const aktif = binAktif?.label === b.label;
+                      return (
+                        <tr key={b.label} className={`border-t border-garis ${aktif ? "bg-merek-muda" : ""}`}>
+                          <td className="whitespace-nowrap py-2 pr-3">{b.label}</td>
+                          <td className="py-2 pr-3">
+                            <button type="button" aria-pressed={aktif} title="Klik untuk filter tabel di bawah" className="min-h-8 cursor-pointer whitespace-nowrap rounded-full bg-merek px-3 font-mono text-xs font-bold text-white hover:opacity-90" onClick={() => setBinAktif(aktif ? null : b)}>{fmtAngka(b.jumlah)} →</button>
+                          </td>
+                          <td className="py-2 pr-1">
+                            <div className="flex flex-wrap gap-1">
+                              {b.tipe.length ? b.tipe.map(([t, n]) => <span key={t} className="whitespace-nowrap rounded-md bg-neutral-100 px-1.5 py-0.5 text-xs">{t}: <b>{n}</b></span>) : "-"}
+                            </div>
+                          </td>
+                          <td className="py-2 pl-1 text-right font-mono whitespace-nowrap">{fmtPersen(b.persen)}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </Panel>
           </div>
 
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
