@@ -57,7 +57,7 @@ export function Kalender({ terpilih, onUbah }: { terpilih: string[]; onUbah: (t:
   };
 
   return (
-    <div className="w-full max-w-xs rounded-xl border border-garis bg-white p-3">
+    <div className="w-full rounded-xl border border-garis bg-white p-3 sm:p-4">
       <div className="mb-2 flex items-center justify-between">
         <button type="button" onClick={() => geser(-1)} className="grid size-9 cursor-pointer place-items-center rounded-lg hover:bg-neutral-100" aria-label="Bulan sebelumnya">
           <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg>
@@ -67,7 +67,7 @@ export function Kalender({ terpilih, onUbah }: { terpilih: string[]; onUbah: (t:
           <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m9 18 6-6-6-6" /></svg>
         </button>
       </div>
-      <div className="grid grid-cols-7 gap-1 text-center text-xs text-redup">
+      <div className="grid grid-cols-7 gap-1 text-center text-xs text-redup sm:gap-2">
         {["Sn", "Sl", "Rb", "Km", "Jm", "Sb", "Mg"].map((h) => <span key={h}>{h}</span>)}
         {Array.from({ length: kosong }, (_, i) => <span key={`k${i}`} />)}
         {hari.map((iso) => (
@@ -76,7 +76,7 @@ export function Kalender({ terpilih, onUbah }: { terpilih: string[]; onUbah: (t:
             type="button"
             aria-pressed={set.has(iso)}
             onClick={(e) => klik(iso, e.shiftKey)}
-            className={`min-h-9 cursor-pointer rounded-lg text-sm font-medium transition-colors duration-150 ${set.has(iso) ? "bg-merek-gelap text-white" : "text-teks hover:bg-neutral-100"}`}
+            className={`h-[38px] w-full max-w-10 cursor-pointer justify-self-center rounded-lg text-sm font-medium transition-colors duration-150 sm:size-11 sm:max-w-none sm:rounded-[10px] ${set.has(iso) ? "bg-merek-gelap text-white" : "text-teks hover:bg-neutral-100"}`}
           >
             {Number(iso.slice(8))}
           </button>
