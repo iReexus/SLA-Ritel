@@ -3,7 +3,7 @@ import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { api } from "../lib/api";
 import { segarkanData } from "../lib/data";
 import { useGulirHalus } from "../lib/gerak";
-import { matikanNotif, notifDidukung, nyalakanNotif, useNotifAktif, usePantauSampai } from "../lib/notif";
+import { izinNotif, matikanNotif, nyalakanNotif, tesNotif, tutupKotak, useKotakNotif, useNotifAktif, usePantauSampai } from "../lib/notif";
 import type { Pengguna } from "../lib/tipe";
 
 const MENU = [
@@ -42,17 +42,24 @@ export function Layout({ pengguna }: { pengguna: Pengguna }) {
   const notifAktif = useNotifAktif();
   usePantauSampai(admin);
 
+  const kotakNotif = useKotakNotif();
+  const izin = izinNotif();
+  const hanyaHalaman = notifAktif && izin !== "granted";
+
   const ubahNotif = async () => {
     if (notifAktif) {
       matikanNotif();
+      tutupKotak();
       setInfo({ jenis: "ok", teks: "Notifikasi sampai toko/gudang dimatikan." });
       return;
     }
     const h = await nyalakanNotif();
-    if (h === "aktif") setInfo({ jenis: "ok", teks: "Notifikasi aktif. Biarkan tab ini tetap terbuka (boleh di belakang). Setelah muat ulang, klik sekali di halaman agar suara menyala lagi." });
-    else if (h === "ditolak") setInfo({ jenis: "err", teks: "Izin notifikasi diblokir. Klik ikon di kiri alamat web > Notifikasi > Izinkan, lalu tekan tombol Notifikasi lagi." });
-    else setInfo({ jenis: "err", teks: "Browser ini tidak mendukung notifikasi." });
+    if (h === "aktif") setInfo({ jenis: "ok", teks: "Notifikasi aktif. Biarkan tab ini tetap terbuka (boleh di belakang). Kalau notifikasi Windows tidak muncul, kotak di kanan bawah halaman ini tetap muncul dengan suara." });
+    else if (h === "ditolak")
+      setInfo({ jenis: "err", teks: "Notifikasi aktif di halaman ini saja (kotak + suara). Notifikasi Windows belum diizinkan: klik ikon di kiri alamat web > Notifikasi > Izinkan, lalu muat ulang." });
+    else setInfo({ jenis: "err", teks: "Browser ini tidak mendukung notifikasi Windows. Notifikasi tetap tampil di halaman ini (kotak + suara)." });
   };
+
   useEffect(() => {
     menu.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "nearest", inline: "center" });
   }, [pathname]);
@@ -98,11 +105,18 @@ export function Layout({ pengguna }: { pengguna: Pengguna }) {
                 </button>
               </>
             )}
-            {admin && notifDidukung() && (
-              <button type="button" className={`${tombolAtas} ${notifAktif ? "border-merek bg-merek-muda text-merek-teks hover:bg-merek-muda" : ""}`} aria-pressed={notifAktif} aria-label={notifAktif ? "Matikan notifikasi sampai toko dan gudang" : "Nyalakan notifikasi sampai toko dan gudang"} title="Notifikasi Chrome bersuara saat surat jalan sampai toko atau sampai gudang" onClick={ubahNotif}>
-                <Ikon d={notifAktif ? "M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0" : "M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0M3 3l18 18"} />
-                <span className="hidden sm:inline">{notifAktif ? "Notifikasi nyala" : "Notifikasi"}</span>
-              </button>
+            {admin && (
+              <>
+                <button type="button" className={`${tombolAtas} ${notifAktif ? "border-merek bg-merek-muda text-merek-teks hover:bg-merek-muda" : ""}`} aria-pressed={notifAktif} aria-label={notifAktif ? "Matikan notifikasi sampai toko dan gudang" : "Nyalakan notifikasi sampai toko dan gudang"} title={hanyaHalaman ? "Notifikasi Windows belum diizinkan; notifikasi tampil di halaman ini saja" : "Notifikasi bersuara saat surat jalan sampai toko atau sampai gudang"} onClick={ubahNotif}>
+                  <Ikon d={notifAktif ? "M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0" : "M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0M3 3l18 18"} />
+                  <span className="hidden sm:inline">{!notifAktif ? "Notifikasi" : hanyaHalaman ? "Notifikasi nyala (di halaman)" : "Notifikasi nyala"}</span>
+                </button>
+                {notifAktif && (
+                  <button type="button" className={tombolAtas} onClick={tesNotif} title="Bunyikan contoh notifikasi">
+                    Tes
+                  </button>
+                )}
+              </>
             )}
             <button type="button" className={tombolAtas} aria-label="Muat ulang" onClick={segarkanData}>
               <Ikon d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7" />
@@ -140,6 +154,23 @@ export function Layout({ pengguna }: { pengguna: Pengguna }) {
         )}
         <Outlet />
       </main>
+      {kotakNotif.length > 0 && (
+        <div role="status" aria-live="polite" className="fixed bottom-4 right-4 z-50 flex w-[min(360px,calc(100vw-2rem))] flex-col gap-2">
+          {kotakNotif.map((k) => (
+            <div key={k.id} className={`flex items-start gap-3 rounded-xl border bg-white px-4 py-3 shadow-lg ${k.jenis === "gudang" ? "border-[#a7d7b5]" : "border-merek"}`}>
+              <span className={`mt-1 size-2.5 flex-none rounded-full ${k.jenis === "gudang" ? "bg-ok-teks" : "bg-merek"}`} aria-hidden="true" />
+              <div className="min-w-0 flex-1">
+                <p className="font-mono text-sm font-bold">{k.judul}</p>
+                <p className="text-sm text-redup">{k.isi}</p>
+              </div>
+              <button type="button" className="cursor-pointer text-sm font-semibold text-redup underline hover:text-teks" onClick={() => tutupKotak(k.id)}>Tutup</button>
+            </div>
+          ))}
+          {kotakNotif.length > 1 && (
+            <button type="button" className="self-end cursor-pointer rounded-[10px] border border-garis-tebal bg-white px-3 py-1.5 text-sm font-semibold shadow hover:bg-neutral-100" onClick={() => tutupKotak()}>Tutup semua</button>
+          )}
+        </div>
+      )}
     </div>
   );
 }
