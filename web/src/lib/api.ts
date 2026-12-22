@@ -32,6 +32,20 @@ export const api = {
   kirimJson: <T>(url: string, badan: unknown) =>
     kirim<T>(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(badan) }),
   unggah: <T>(url: string, form: FormData) => kirim<T>(url, { method: "POST", body: form }),
+  /**
+   * POST JSON yang tetap jalan walau layar HP dikunci / tab disembunyikan (keepalive),
+   * dan menyerah setelah `batasMs` supaya tidak menggantung saat sinyal hilang.
+   * Gagal jaringan / waktu habis dilempar sebagai GalatApi status 0.
+   */
+  kirimAndal: async <T>(url: string, badan: unknown, batasMs = 20000) => {
+    const henti = new AbortController();
+    const t = setTimeout(() => henti.abort(), batasMs);
+    try {
+      return await kirim<T>(url, { method: "POST", keepalive: true, signal: henti.signal, headers: { "content-type": "application/json" }, body: JSON.stringify(badan) });
+    } finally {
+      clearTimeout(t);
+    }
+  },
   /** Kirim di latar belakang; tetap terkirim walau halaman ditutup (keepalive). Hasil diabaikan. */
   kirimLatar: (url: string, badan: unknown) => {
     fetch(url, { method: "POST", credentials: "same-origin", keepalive: true, headers: { "content-type": "application/json" }, body: JSON.stringify(badan) }).catch(() => null);

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { PilihPeriode } from "../components/Periode";
 import { Muncul, Tombol } from "../components/ui";
+import { bacaAntrean, bisaDiulang, simpanAntrean, UMUR_ANTREAN, type TekanTertunda } from "../lib/antrean";
 import { api, GalatApi } from "../lib/api";
 import { periodeBawaan, saringan, type InfoBulan, type Periode } from "../lib/data";
 import { useSegarOtomatis } from "../lib/segar";
@@ -46,6 +47,10 @@ interface Timpa {
 
 /** Berapa lama perubahan lokal tetap ditampilkan bila data server belum menyusul. */
 const UMUR_TIMPA = 30000;
+/** Jeda tombol Sampai Gudang setelah Sampai Toko ditekan, supaya ketuk dua kali tidak ikut menandai gudang. */
+const JEDA_KETUK = 3000;
+/** Jeda coba kirim ulang tekan yang belum terkirim. */
+const JEDA_ULANG = 5000;
 
 function terapkanTimpa(d: DataTugas, timpa: Map<string, Timpa>): DataTugas {
   const kini = Date.now();
@@ -188,9 +193,9 @@ function KartuTugas({ t, sibuk, onSampai, onKembali }: { t: Tugas; sibuk: boolea
           <Tahap judul="Kembali gudang" jam="" aktif={tiba} selesai={false} />
         </ol>
         {tiba ? (
-          <Tombol varian="utama" besar className="mt-3 w-full gap-2 rounded-xl" disabled={sibuk} onClick={onKembali}><Ikon d={IKON.gudang} />{sibuk ? "Menyimpan..." : "Sampai Gudang"}</Tombol>
+          <Tombol varian="utama" besar className="mt-3 w-full gap-2 rounded-xl" disabled={sibuk} onClick={onKembali}><Ikon d={IKON.gudang} />Sampai Gudang</Tombol>
         ) : (
-          <Tombol varian="utama" besar className="mt-3 w-full gap-2 rounded-xl" disabled={sibuk} onClick={onSampai}><Ikon d={IKON.toko} />{sibuk ? "Menyimpan..." : "Sampai Toko"}</Tombol>
+          <Tombol varian="utama" besar className="mt-3 w-full gap-2 rounded-xl" disabled={sibuk} onClick={onSampai}><Ikon d={IKON.toko} />Sampai Toko</Tombol>
         )}
       </div>
     </article>
@@ -229,7 +234,17 @@ export default function Sprinter() {
   const [galatRiwayat, setGalatRiwayat] = useState("");
   const [periode, setPeriode] = useState<Periode | null>(null);
   const [pesan, setPesan] = useState("");
-  const timpa = useRef(new Map<string, Timpa>());
+  const [galatKirim, setGalatKirim] = useState("");
+  const [mengirim, setMengirim] = useState(false);
+  const [antrean, setAntrean] = useState<TekanTertunda[]>(() => bacaAntrean());
+  const antreanRef = useRef(antrean);
+  const namaRef = useRef("");
+  const sedangKirim = useRef(false);
+  const adaRiwayat = useRef(false);
+  // Tekan yang belum terkirim tetap tampil (tanpa batas waktu) sampai server menerimanya.
+  const timpa = useRef(
+    new Map<string, Timpa>(antrean.map((x) => [x.sj, { aksi: x.aksi, jam: x.jam, sampai: Number.POSITIVE_INFINITY }]))
+  );
   // Naik setiap kali tombol ditekan; hasil polling yang dimulai sebelumnya dibuang.
   const versiUbah = useRef(0);
 
@@ -237,6 +252,7 @@ export default function Sprinter() {
     const versi = versiUbah.current;
     try {
       const d = await api.ambil<DataTugas>("/api/sprinter/tugas");
+      namaRef.current = d.nama;
       if (versi !== versiUbah.current) return;
       setData(terapkanTimpa(d, timpa.current));
       setTamu(false);
@@ -269,6 +285,10 @@ export default function Sprinter() {
     if (layar === "riwayat") void muatRiwayat();
   }, [layar, muatRiwayat]);
 
+  useEffect(() => {
+    adaRiwayat.current = riwayat !== null;
+  }, [riwayat]);
+
   const daftar = useMemo<InfoBulan[]>(() => {
     const peta = new Map<string, number>();
     for (const r of riwayat ?? []) {
@@ -298,51 +318,103 @@ export default function Sprinter() {
     return [...peta.entries()].sort((a, b) => b[0].localeCompare(a[0]));
   }, [tersaring]);
 
-  const ubahLokal = (sj: string, t: Timpa | null) => {
+  const ubahLokal = useCallback((sj: string, t: Timpa | null) => {
     versiUbah.current += 1;
     if (t) timpa.current.set(sj, t);
     else timpa.current.delete(sj);
     setData((d) => (d ? terapkanTimpa(d, timpa.current) : d));
-  };
+  }, []);
 
-  const sampai = async (t: Tugas) => {
-    setSibuk(t.sj);
-    setGalat("");
-    setPesan("");
-    // Kartu langsung pindah ke "Di toko"; tombol Sampai Gudang menunggu server.
-    ubahLokal(t.sj, { aksi: "tiba", jam: jamLokal(), sampai: Date.now() + UMUR_TIMPA });
+  const ubahAntrean = useCallback((f: (a: TekanTertunda[]) => TekanTertunda[]) => {
+    antreanRef.current = f(antreanRef.current);
+    simpanAntrean(antreanRef.current);
+    setAntrean(antreanRef.current);
+  }, []);
+
+  /** Kirim tekan yang tertunda satu per satu, urut sesuai waktu tekan. Berhenti bila sinyal masih putus. */
+  const kirimAntrean = useCallback(async () => {
+    const nama = namaRef.current;
+    if (sedangKirim.current || !nama) return;
+    sedangKirim.current = true;
     try {
-      const r = await api.kirimJson<{ sudah: boolean; jam: string }>("/api/sprinter/sampai", { sj: t.sj });
-      ubahLokal(t.sj, { aksi: "tiba", jam: r.jam || jamLokal(), sampai: Date.now() + UMUR_TIMPA });
-      setPesan(`${t.sj} tersimpan sampai toko jam ${jamPendek(r.jam)}.`);
-    } catch (e) {
-      ubahLokal(t.sj, null);
-      setGalat(e instanceof Error ? e.message : "Gagal menyimpan");
+      const basi = antreanRef.current.filter((x) => Date.now() - x.ditekan > UMUR_ANTREAN);
+      if (basi.length) {
+        ubahAntrean((a) => a.filter((x) => !basi.includes(x)));
+        for (const x of basi) if (!antreanRef.current.some((y) => y.sj === x.sj)) ubahLokal(x.sj, null);
+        setGalat(`${basi.map((x) => x.sj).join(", ")} tidak terkirim lebih dari 12 jam. Minta admin mengisi jamnya.`);
+      }
+      for (;;) {
+        const item = antreanRef.current.find((x) => x.nama === nama);
+        if (!item) break;
+        setMengirim(true);
+        try {
+          const kembali = item.aksi === "kembali";
+          const r = kembali
+            ? await api.kirimAndal<{ sudah: boolean; jam: string }>("/api/sprinter/kembali", { sj: item.sj, jam: item.jam, gineeTerpisah: true })
+            : await api.kirimAndal<{ sudah: boolean; jam: string }>("/api/sprinter/sampai", { sj: item.sj, jam: item.jam });
+          const jam = r.jam || item.jam;
+          ubahAntrean((a) => a.filter((x) => x !== item));
+          if (!antreanRef.current.some((x) => x.sj === item.sj)) ubahLokal(item.sj, { aksi: item.aksi, jam, sampai: Date.now() + UMUR_TIMPA });
+          setGalatKirim("");
+          setPesan(kembali ? `${item.sj} selesai, sampai gudang jam ${jamPendek(jam)}.` : `${item.sj} tersimpan sampai toko jam ${jamPendek(jam)}.`);
+          if (kembali && !r.sudah) api.kirimLatar("/api/sprinter/ginee", { sj: item.sj });
+          if (kembali && adaRiwayat.current) void muatRiwayat();
+        } catch (e) {
+          const teks = e instanceof Error ? e.message : "Gagal menyimpan";
+          if (e instanceof GalatApi && e.status === 401) {
+            setTamu(true);
+            break;
+          }
+          if (bisaDiulang(e)) {
+            setGalatKirim(teks);
+            break;
+          }
+          // Ditolak server (misalnya surat jalan sudah dipindah admin): buang tekan untuk SJ ini.
+          ubahAntrean((a) => a.filter((x) => x.sj !== item.sj));
+          ubahLokal(item.sj, null);
+          setGalatKirim("");
+          setPesan("");
+          setGalat(`${item.sj}: ${teks}`);
+        }
+      }
     } finally {
-      setSibuk("");
+      sedangKirim.current = false;
+      setMengirim(false);
     }
-  };
+  }, [muatRiwayat, ubahAntrean, ubahLokal]);
 
-  const sampaiGudang = async (t: Tugas) => {
+  // Coba kirim ulang selama masih ada yang tertunda: berkala, saat sinyal kembali, dan saat HP dibuka lagi.
+  const adaTertunda = antrean.length > 0;
+  useEffect(() => {
+    if (!adaTertunda || tamu) return;
+    const coba = () => void kirimAntrean();
+    coba();
+    const t = setInterval(coba, JEDA_ULANG);
+    window.addEventListener("online", coba);
+    window.addEventListener("focus", coba);
+    document.addEventListener("visibilitychange", coba);
+    return () => {
+      clearInterval(t);
+      window.removeEventListener("online", coba);
+      window.removeEventListener("focus", coba);
+      document.removeEventListener("visibilitychange", coba);
+    };
+  }, [adaTertunda, tamu, kirimAntrean, data?.nama]);
+
+  const tekan = (t: Tugas, aksi: TekanTertunda["aksi"]) => {
+    const nama = data?.nama ?? namaRef.current;
+    if (!nama) return;
     const jam = jamLokal();
-    setSibuk(t.sj);
     setGalat("");
-    setPesan(`Menyimpan ${t.sj} sampai gudang...`);
-    // Kartu langsung hilang dari daftar tugas; kembali lagi bila simpan gagal.
-    ubahLokal(t.sj, { aksi: "kembali", jam, sampai: Date.now() + UMUR_TIMPA });
-    try {
-      const r = await api.kirimJson<{ sudah: boolean; jam: string }>("/api/sprinter/kembali", { sj: t.sj, jam, gineeTerpisah: true });
-      ubahLokal(t.sj, { aksi: "kembali", jam: r.jam || jam, sampai: Date.now() + UMUR_TIMPA });
-      setPesan(`${t.sj} selesai, sampai gudang jam ${jamPendek(r.jam || jam)}.`);
-      if (!r.sudah) api.kirimLatar("/api/sprinter/ginee", { sj: t.sj });
-      if (riwayat) void muatRiwayat();
-    } catch (e) {
-      ubahLokal(t.sj, null);
-      setPesan("");
-      setGalat(e instanceof Error ? e.message : "Gagal menyimpan");
-    } finally {
-      setSibuk("");
+    setPesan(aksi === "tiba" ? `${t.sj} sampai toko jam ${jamPendek(jam)}, menyimpan...` : `Menyimpan ${t.sj} sampai gudang...`);
+    // Disimpan di HP dulu, jadi tidak hilang walau sinyal putus atau layar langsung dikunci.
+    ubahAntrean((a) => [...a, { sj: t.sj, aksi, jam, nama, ditekan: Date.now() }]);
+    ubahLokal(t.sj, { aksi, jam, sampai: Number.POSITIVE_INFINITY });
+    if (aksi === "tiba") {
+      setSibuk(t.sj);
+      setTimeout(() => setSibuk((s) => (s === t.sj ? "" : s)), JEDA_KETUK);
     }
+    void kirimAntrean();
   };
 
   const keluar = async () => {
@@ -362,6 +434,7 @@ export default function Sprinter() {
   if (tamu) return <Masuk onMasuk={() => void muat()} />;
 
   const tugas = data?.tugas ?? [];
+  const antreanSaya = antrean.filter((x) => x.nama === (data?.nama ?? namaRef.current));
   const diJalan = tugas.filter((t) => t.status === "waiting").length;
   const diToko = tugas.length - diJalan;
   const totalOrder = tugas.reduce((n, t) => n + t.jumlah, 0);
@@ -450,7 +523,20 @@ export default function Sprinter() {
               <div><p className="font-mono text-2xl font-bold">{totalOrder}</p><p className="text-xs text-redup">Total order</p></div>
             </section>
             {galat && <p role="alert" className="rounded-xl border border-[#f1b8b4] bg-bahaya-muda px-4 py-3 text-sm font-medium text-bahaya-teks">{galat}</p>}
-            {pesan && !galat && <p role="status" className="rounded-xl border border-[#a7d7b5] bg-ok-muda px-4 py-3 text-sm font-medium text-ok-teks">{pesan}</p>}
+            {antreanSaya.length > 0 && (
+              <section role="status" aria-live="polite" className="rounded-xl border border-[#f0d49b] bg-waspada-muda px-4 py-3 text-sm text-waspada">
+                <p className="font-bold">{mengirim ? "Mengirim ke server..." : "Belum terkirim ke server"}</p>
+                <ul className="mt-1 font-mono">
+                  {antreanSaya.map((x) => (
+                    <li key={`${x.sj}-${x.aksi}`}>{x.sj} · {x.aksi === "tiba" ? "Sampai Toko" : "Sampai Gudang"} {jamPendek(x.jam)}</li>
+                  ))}
+                </ul>
+                <p className="mt-1">Sudah tersimpan di HP ini dengan jam tekan di atas, dan dikirim otomatis begitu ada sinyal. Tidak perlu tekan ulang.</p>
+                {galatKirim && !mengirim && <p className="mt-1 text-xs">Terakhir: {galatKirim}</p>}
+                <button type="button" onClick={() => void kirimAntrean()} disabled={mengirim} className="mt-2 min-h-10 cursor-pointer rounded-lg border border-[#e2bd72] bg-white px-3 font-semibold disabled:opacity-60">Kirim sekarang</button>
+              </section>
+            )}
+            {pesan && !galat && !antreanSaya.length && <p role="status" className="rounded-xl border border-[#a7d7b5] bg-ok-muda px-4 py-3 text-sm font-medium text-ok-teks">{pesan}</p>}
             {!data && !galat && <p className="py-8 text-center text-redup">Memuat tugas...</p>}
             {data && tugas.length === 0 && (
               <div className="rounded-2xl border border-dashed border-garis-tebal bg-white px-6 py-12 text-center">
@@ -461,7 +547,7 @@ export default function Sprinter() {
             )}
             {tugas.map((t, i) => (
               <Muncul key={t.sj} jeda={i * 0.05}>
-                <KartuTugas t={t} sibuk={sibuk === t.sj} onSampai={() => sampai(t)} onKembali={() => sampaiGudang(t)} />
+                <KartuTugas t={t} sibuk={sibuk === t.sj} onSampai={() => tekan(t, "tiba")} onKembali={() => tekan(t, "kembali")} />
               </Muncul>
             ))}
           </>
