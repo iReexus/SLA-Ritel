@@ -6,6 +6,7 @@ import { Modal } from "../components/TabelOrder";
 import { Pemuat, Tombol } from "../components/ui";
 import { api } from "../lib/api";
 import { segarkanData } from "../lib/data";
+import { amatiRingkas } from "../lib/notif";
 import { useSegarOtomatis } from "../lib/segar";
 import { labelTanggal, pecahPicker } from "../lib/sla";
 import type { SuratJalan } from "../lib/tipe";
@@ -466,6 +467,7 @@ export default function InputOrder() {
   const muat = useCallback(async () => {
     try {
       const d = await api.ambil<Ringkas>("/api/admin/ringkas");
+      amatiRingkas(d);
       setData(gabungBaru(d, baru.current));
       setGalat("");
       setTanggal((t) => t || d.hariIni);

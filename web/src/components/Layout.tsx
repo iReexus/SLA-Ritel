@@ -3,6 +3,7 @@ import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { api } from "../lib/api";
 import { segarkanData } from "../lib/data";
 import { useGulirHalus } from "../lib/gerak";
+import { matikanNotif, notifDidukung, nyalakanNotif, useNotifAktif, usePantauSampai } from "../lib/notif";
 import type { Pengguna } from "../lib/tipe";
 
 const MENU = [
@@ -37,6 +38,21 @@ export function Layout({ pengguna }: { pengguna: Pengguna }) {
   const menu = useRef<HTMLElement>(null);
   const { pathname } = useLocation();
   useGulirHalus(progres);
+  const admin = pengguna.peran === "admin";
+  const notifAktif = useNotifAktif();
+  usePantauSampai(admin);
+
+  const ubahNotif = async () => {
+    if (notifAktif) {
+      matikanNotif();
+      setInfo({ jenis: "ok", teks: "Notifikasi sampai toko/gudang dimatikan." });
+      return;
+    }
+    const h = await nyalakanNotif();
+    if (h === "aktif") setInfo({ jenis: "ok", teks: "Notifikasi aktif. Biarkan tab ini tetap terbuka (boleh di belakang). Setelah muat ulang, klik sekali di halaman agar suara menyala lagi." });
+    else if (h === "ditolak") setInfo({ jenis: "err", teks: "Izin notifikasi diblokir. Klik ikon di kiri alamat web > Notifikasi > Izinkan, lalu tekan tombol Notifikasi lagi." });
+    else setInfo({ jenis: "err", teks: "Browser ini tidak mendukung notifikasi." });
+  };
   useEffect(() => {
     menu.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "nearest", inline: "center" });
   }, [pathname]);
@@ -81,6 +97,12 @@ export function Layout({ pengguna }: { pengguna: Pengguna }) {
                   <span className="hidden sm:inline">{unggah ? "Mengunggah..." : "Upload Excel WMS"}</span>
                 </button>
               </>
+            )}
+            {admin && notifDidukung() && (
+              <button type="button" className={`${tombolAtas} ${notifAktif ? "border-merek bg-merek-muda text-merek-teks hover:bg-merek-muda" : ""}`} aria-pressed={notifAktif} aria-label={notifAktif ? "Matikan notifikasi sampai toko dan gudang" : "Nyalakan notifikasi sampai toko dan gudang"} title="Notifikasi Chrome bersuara saat surat jalan sampai toko atau sampai gudang" onClick={ubahNotif}>
+                <Ikon d={notifAktif ? "M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0" : "M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0M3 3l18 18"} />
+                <span className="hidden sm:inline">{notifAktif ? "Notifikasi nyala" : "Notifikasi"}</span>
+              </button>
             )}
             <button type="button" className={tombolAtas} aria-label="Muat ulang" onClick={segarkanData}>
               <Ikon d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7" />
