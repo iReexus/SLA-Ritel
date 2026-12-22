@@ -150,6 +150,47 @@ export function bunyikan(jenis: Jenis) {
   });
 }
 
+/* ---------- Suara ucapan ("Agung sampai toko") ---------- */
+
+let suaraId: SpeechSynthesisVoice | null | undefined;
+
+function pilihSuara(): SpeechSynthesisVoice | null {
+  if (suaraId) return suaraId;
+  const semua = speechSynthesis.getVoices();
+  if (!semua.length) return null;
+  const id = semua.filter((v) => v.lang.toLowerCase().replace("_", "-").startsWith("id"));
+  suaraId = id.find((v) => /google/i.test(v.name)) ?? id[0] ?? null;
+  return suaraId;
+}
+
+if (typeof window !== "undefined" && "speechSynthesis" in window) {
+  speechSynthesis.addEventListener?.("voiceschanged", () => {
+    suaraId = undefined;
+    pilihSuara();
+  });
+}
+
+/** Ada suara Bahasa Indonesia di browser ini? (tanpa itu, ucapan memakai suara bawaan browser) */
+export const adaSuaraIndonesia = () => typeof window !== "undefined" && "speechSynthesis" in window && !!pilihSuara();
+
+/** Nama dari sheet huruf besar semua; diubah jadi "Agung" supaya tidak dieja per huruf. */
+const namaRapi = (n: string) => n.toLowerCase().replace(/(^|\s)\S/g, (h) => h.toUpperCase());
+
+function ucapkan(teks: string) {
+  if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+  try {
+    const u = new SpeechSynthesisUtterance(teks);
+    u.lang = "id-ID";
+    const v = pilihSuara();
+    if (v) u.voice = v;
+    u.rate = 0.95;
+    // Antrean bawaan browser: beberapa kejadian diucapkan berurutan.
+    setTimeout(() => speechSynthesis.speak(u), 500);
+  } catch {
+    // abaikan: nada tetap berbunyi
+  }
+}
+
 /* ---------- Nyala / mati ---------- */
 
 export type HasilNyala = "aktif" | "ditolak" | "tidak-didukung";
@@ -185,7 +226,7 @@ export async function nyalakanNotif(): Promise<HasilNyala> {
 
 /** Contoh notifikasi untuk mengecek suara, notifikasi Windows, dan kotak di halaman. */
 export function tesNotif() {
-  tampilkan("Tes notifikasi", "Contoh: SJ-RTL-000000-000 · SPRINTER · 12:00 · 3 order", "sla-ritel-tes", "toko");
+  tampilkan("Tes notifikasi", "Contoh: SJ-RTL-000000-000 · SPRINTER · 12:00 · 3 order", "sla-ritel-tes", "toko", "Tes. Sprinter sampai toko");
 }
 
 export function matikanNotif() {
@@ -198,8 +239,9 @@ export function matikanNotif() {
   kabari();
 }
 
-function tampilkan(judul: string, isi: string, tag: string, jenis: Jenis) {
+function tampilkan(judul: string, isi: string, tag: string, jenis: Jenis, ucapan?: string) {
   bunyikan(jenis);
+  if (ucapan) ucapkan(ucapan);
   tambahKotak(judul, isi, jenis);
   if (izinNotif() !== "granted") return;
   try {
@@ -266,7 +308,8 @@ export function amatiRingkas(d: Ringkas) {
     const judul = jenis === "toko" ? `Sampai Toko: ${s.sj}` : `Sampai Gudang: ${s.sj}`;
     const jam = jenis === "toko" ? s.tiba : s.kembali;
     const isi = `${s.sprinter} · ${jam} · ${s.jumlah} order`;
-    tampilkan(judul, isi, `sla-ritel-${s.sj}-${jenis}`, jenis);
+    const ucapan = `${namaRapi(s.sprinter || "Sprinter")} sampai ${jenis === "toko" ? "toko" : "gudang"}`;
+    tampilkan(judul, isi, `sla-ritel-${s.sj}-${jenis}`, jenis, ucapan);
   }
 }
 
