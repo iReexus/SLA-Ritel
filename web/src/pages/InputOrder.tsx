@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
 import { flushSync } from "react-dom";
 import { Panel } from "../components/Bagian";
 import { AreaCetak, LembarSj, type DetailSj, type Ukuran } from "../components/LabelSj";
@@ -174,12 +174,159 @@ function LencanaStatus({ status }: { status: string }) {
   return <span className={`whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-bold ${kelas}`}>{status}</span>;
 }
 
+const rapikanCari = (teks: string) => teks.trim().replace(/\s+/g, " ").toUpperCase();
+
+/** Saran nama: awalan nama dulu, lalu awalan kata (mis. "MUL" -> AMAR MULIYA), lalu yang memuat teks. */
+function cariPicker(daftar: string[], q: string): string[] {
+  if (!q) return daftar;
+  const awal: string[] = [];
+  const kata: string[] = [];
+  const isi: string[] = [];
+  for (const n of daftar) {
+    if (n.startsWith(q)) awal.push(n);
+    else if (n.includes(` ${q}`)) kata.push(n);
+    else if (n.includes(q)) isi.push(n);
+  }
+  return [...awal, ...kata, ...isi];
+}
+
+const urutAbjad = (daftar: string[]) => [...daftar].sort((a, b) => a.localeCompare(b, "id"));
+
+/**
+ * Satu picker per baris. Bisa diketik: saran muncul sambil mengetik,
+ * panah atas/bawah pindah, Enter atau Tab memilih yang disorot.
+ */
+function PilihSatuPicker({ daftar, nilai, onUbah, label, salah }: { daftar: string[]; nilai: string; onUbah: (v: string) => void; label: string; salah?: boolean }) {
+  const id = useId();
+  const [fokus, setFokus] = useState(false);
+  const [teks, setTeks] = useState("");
+  const [diketik, setDiketik] = useState(false);
+  const [buka, setBuka] = useState(false);
+  const [aktif, setAktif] = useState(0);
+  const daftarRef = useRef<HTMLUListElement>(null);
+  const baruFokus = useRef(false);
+  const q = diketik ? rapikanCari(teks) : "";
+  const saran = useMemo(() => cariPicker(daftar, q), [daftar, q]);
+  const tampil = buka && saran.length > 0;
+
+  useEffect(() => {
+    if (tampil) daftarRef.current?.querySelector(`[data-i="${aktif}"]`)?.scrollIntoView({ block: "nearest" });
+  }, [aktif, tampil]);
+
+  const bukaDaftar = () => {
+    setBuka(true);
+    if (!diketik) setAktif(Math.max(0, daftar.indexOf(nilai)));
+  };
+  const pilih = (n: string) => {
+    onUbah(n);
+    setTeks(n);
+    setDiketik(false);
+    setBuka(false);
+  };
+  // Keluar dari kolom: nama yang diketik persis dipakai, kolom kosong menghapus pilihan, selain itu kembali ke pilihan lama.
+  const selesai = () => {
+    setFokus(false);
+    setBuka(false);
+    if (!diketik) return;
+    setDiketik(false);
+    if (!q) onUbah("");
+    else if (daftar.includes(q)) onUbah(q);
+  };
+  const tekan = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      if (!buka) bukaDaftar();
+      else setAktif((i) => Math.min(i + 1, saran.length - 1));
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      if (!buka) bukaDaftar();
+      else setAktif((i) => Math.max(i - 1, 0));
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      if (tampil && saran[aktif]) pilih(saran[aktif]);
+      else bukaDaftar();
+    } else if (e.key === "Tab") {
+      // Tab tetap pindah ke kolom berikutnya; kalau sedang mengetik, nama yang disorot ikut dipilih.
+      if (diketik && q && tampil && saran[aktif]) pilih(saran[aktif]);
+    } else if (e.key === "Escape") {
+      if (buka || diketik) e.preventDefault();
+      setBuka(false);
+      setDiketik(false);
+      setTeks(nilai);
+    }
+  };
+
+  return (
+    <div className="relative" onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && selesai()}>
+      <input
+        id={id}
+        role="combobox"
+        aria-expanded={tampil}
+        aria-controls={`${id}-saran`}
+        aria-autocomplete="list"
+        aria-activedescendant={tampil && saran[aktif] ? `${id}-${aktif}` : undefined}
+        aria-label={label}
+        aria-invalid={salah || undefined}
+        autoComplete="off"
+        spellCheck={false}
+        className={`${kontrol} min-w-0 pr-9 uppercase placeholder:normal-case placeholder:text-neutral-500 ${salah ? "border-bahaya-teks ring-1 ring-bahaya-teks" : ""}`}
+        value={fokus ? teks : nilai}
+        placeholder="Ketik nama picker"
+        onFocus={(e) => {
+          setFokus(true);
+          setTeks(nilai);
+          setDiketik(false);
+          baruFokus.current = true;
+          e.currentTarget.select();
+        }}
+        onMouseUp={(e) => {
+          // Klik pertama jangan membatalkan blok teks, supaya ketikan langsung mengganti nama lama.
+          if (baruFokus.current) e.preventDefault();
+          baruFokus.current = false;
+        }}
+        onMouseDown={() => (fokus ? (buka ? setBuka(false) : bukaDaftar()) : bukaDaftar())}
+        onChange={(e) => {
+          baruFokus.current = false;
+          setTeks(e.target.value);
+          setDiketik(true);
+          setBuka(true);
+          setAktif(0);
+        }}
+        onKeyDown={tekan}
+      />
+      <svg viewBox="0 0 24 24" className="pointer-events-none absolute right-3 top-[22px] size-4 -translate-y-1/2 text-redup" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+      {buka && (
+        <ul ref={daftarRef} id={`${id}-saran`} role="listbox" className="absolute z-20 mt-1 max-h-64 w-full overflow-auto rounded-[10px] border border-garis-tebal bg-white py-1 text-base font-normal text-teks shadow-lg" data-lenis-prevent>
+          {saran.length ? (
+            saran.map((n, i) => (
+              <li
+                key={n}
+                id={`${id}-${i}`}
+                data-i={i}
+                role="option"
+                aria-selected={n === nilai}
+                className={`cursor-pointer px-3 py-2 ${i === aktif ? "bg-neutral-100" : ""} ${n === nilai ? "font-semibold" : ""} hover:bg-neutral-100`}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => pilih(n)}
+              >
+                {n}
+              </li>
+            ))
+          ) : (
+            <li className="px-3 py-2 text-sm text-redup">{daftar.length ? "Nama tidak ditemukan" : "Daftar picker belum termuat"}</li>
+          )}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function PilihPicker({ id = "isian-picker", daftar, nilai, onUbah, placeholder, label }: { id?: string; daftar: string[]; nilai: string[]; onUbah: (v: string[]) => void; placeholder?: string; label?: string }) {
   const [cari, setCari] = useState("");
   const [buka, setBuka] = useState(false);
   const [aktif, setAktif] = useState(0);
-  const q = cari.trim().replace(/\s+/g, " ").toUpperCase();
-  const saran = daftar.filter((n) => !nilai.includes(n) && (!q || n.includes(q))).slice(0, 50);
+  const q = rapikanCari(cari);
+  const saran = cariPicker(daftar, q).filter((n) => !nilai.includes(n)).slice(0, 50);
   const tambah = (nama: string) => {
     const n = nama.trim().replace(/[\s,]+/g, " ").toUpperCase();
     if (n && !nilai.includes(n)) onUbah([...nilai, n]);
@@ -331,7 +478,7 @@ export default function InputOrder() {
 
 
   useEffect(() => {
-    api.ambil<string[]>("/api/admin/picker").then(setDaftarPicker).catch(() => setDaftarPicker([]));
+    api.ambil<string[]>("/api/admin/picker").then((d) => setDaftarPicker(urutAbjad(d))).catch(() => setDaftarPicker([]));
   }, []);
 
   const orders = useMemo(() => baris.map((b) => b.order.trim()).filter(Boolean), [baris]);
@@ -552,19 +699,10 @@ export default function InputOrder() {
                         aria-invalid={salahOrder || undefined}
                         className={`${kontrol} min-w-0 font-mono placeholder:text-neutral-400 ${salahOrder ? "border-bahaya-teks ring-1 ring-bahaya-teks" : ""}`}
                       />
-                      <label className="flex min-w-0 flex-col gap-1.5">
-                        <span className="text-xs font-semibold text-redup sm:sr-only">Picker</span>
-                        <select
-                          value={b.picker}
-                          onChange={(e) => ubahPicker(b.id, e.target.value)}
-                          aria-label={`Picker untuk baris ${i + 1}`}
-                          aria-invalid={salahPicker || undefined}
-                          className={`${kontrol} min-w-0 ${b.picker ? "" : "text-neutral-500"} ${salahPicker ? "border-bahaya-teks ring-1 ring-bahaya-teks" : ""}`}
-                        >
-                          <option value="">Pilih picker</option>
-                          {daftarPicker.map((n) => <option key={n} value={n}>{n}</option>)}
-                        </select>
-                      </label>
+                      <div className="flex min-w-0 flex-col gap-1.5">
+                        <span className="text-xs font-semibold text-redup sm:sr-only" aria-hidden="true">Picker</span>
+                        <PilihSatuPicker daftar={daftarPicker} nilai={b.picker} onUbah={(v) => ubahPicker(b.id, v)} label={`Picker untuk baris ${i + 1}`} salah={salahPicker} />
+                      </div>
                       {tombolHapus("hidden h-11 w-10 sm:grid")}
                     </div>
                     {pesan && <p className="mt-1.5 text-xs font-medium text-bahaya-teks sm:pl-[11.5rem]">{pesan}</p>}
