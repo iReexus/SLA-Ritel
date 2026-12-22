@@ -68,6 +68,21 @@ pub fn normal_jam(teks: &str) -> Option<String> {
     (j <= 23 && m <= 59 && d <= 59).then(|| format!("{j:02}:{m:02}:{d:02}"))
 }
 
+/// Jam tekan dari HP sprinter (bisa terkirim terlambat karena sinyal), dipakai hanya bila
+/// masuk akal: tidak sebelum `batas_bawah` (jam keluar / sampai toko) dan tidak lewat jam
+/// server lebih dari 1 menit. Selain itu pakai jam server `sekarang`.
+pub fn jam_tekan(kiriman: Option<&str>, batas_bawah: &str, sekarang: &str) -> String {
+    let detik = |jam: &str| normal_jam(jam).map(|j| (pecahan_hari(&j) * 86400.0).round() as i64);
+    match (kiriman.and_then(normal_jam), detik(sekarang)) {
+        (Some(jam), Some(kini)) => {
+            let d = detik(&jam).unwrap_or(i64::MAX);
+            let bawah = detik(batas_bawah).unwrap_or(0);
+            if d >= bawah && d <= kini + 60 { jam } else { sekarang.to_string() }
+        }
+        _ => sekarang.to_string(),
+    }
+}
+
 pub fn pecahan_hari(jam: &str) -> f64 {
     let p: Vec<f64> = jam.split(':').map(|x| x.parse().unwrap_or(0.0)).collect();
     (p[0] * 3600.0 + p[1] * 60.0 + p.get(2).copied().unwrap_or(0.0)) / 86400.0
@@ -76,6 +91,17 @@ pub fn pecahan_hari(jam: &str) -> f64 {
 #[cfg(test)]
 mod uji {
     use super::*;
+
+    #[test]
+    fn jam_tekan_dibatasi() {
+        assert_eq!(jam_tekan(Some("16:44:10"), "16:38:09", "16:52:39"), "16:44:10");
+        assert_eq!(jam_tekan(Some("16:30"), "16:38:09", "16:52:39"), "16:52:39");
+        assert_eq!(jam_tekan(Some("16:53:30"), "16:38:09", "16:52:39"), "16:53:30");
+        assert_eq!(jam_tekan(Some("16:55:00"), "16:38:09", "16:52:39"), "16:52:39");
+        assert_eq!(jam_tekan(Some("jam"), "16:38:09", "16:52:39"), "16:52:39");
+        assert_eq!(jam_tekan(None, "16:38:09", "16:52:39"), "16:52:39");
+        assert_eq!(jam_tekan(Some("16:40:00"), "", "16:52:39"), "16:40:00");
+    }
 
     #[test]
     fn jam_dinormalkan() {

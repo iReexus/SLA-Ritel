@@ -20,7 +20,7 @@ use crate::{
         peta_baris_order, salin_format, sel,
     },
     sheets::rentang,
-    waktu::{baca_ymd, hari_ini, iso_utc, jam_sekarang, nama_hari, normal_jam, pecahan_hari, serial_tanggal, ymd},
+    waktu::{baca_ymd, hari_ini, iso_utc, jam_sekarang, jam_tekan, nama_hari, normal_jam, pecahan_hari, serial_tanggal, ymd},
 };
 
 const MAKS_ORDER: usize = 100;
@@ -853,7 +853,9 @@ pub async fn sampai_toko(State(g): St, headers: HeaderMap, Json(isi): Json<AksiS
     if !s.tiba.is_empty() || s.status == SAMPAI_TOKO || s.status == SELESAI {
         return ok(json!({ "sudah": true, "jam": s.tiba }));
     }
-    let jam = jam_sekarang();
+    // Klien baru mengirim jam saat tombol ditekan, supaya tekan yang baru terkirim
+    // setelah sinyal kembali tetap tercatat di jam aslinya.
+    let jam = jam_tekan(isi.jam.as_deref(), &s.keluar, &jam_sekarang());
     let mut tulis = kolom_order(&peta, &s.orders, 'K', pecahan_hari(&jam));
     let ditulis = tulis.len();
     tulis.push((rentang(TAB_SJ, &format!("G{0}:H{0}", s.baris)), vec![vec![json!(SAMPAI_TOKO), json!(jam)]]));
@@ -867,8 +869,8 @@ pub async fn sampai_toko(State(g): St, headers: HeaderMap, Json(isi): Json<AksiS
 
 pub async fn sampai_gudang(State(g): St, headers: HeaderMap, Json(isi): Json<AksiSj>) -> Hasil<Json<Value>> {
     let nama = sesi_sprinter(&g, &headers)?;
-    let jam = isi.jam.as_deref().and_then(normal_jam).ok_or_else(|| AppError::salah("Format jam harus HH:MM atau HH:MM:SS"))?;
-    let (s, peta) = {
+    isi.jam.as_deref().and_then(normal_jam).ok_or_else(|| AppError::salah("Format jam harus HH:MM atau HH:MM:SS"))?;
+    let (s, peta, jam) = {
         let _kunci = g.kunci_tulis.lock().await;
         let (s, peta) = sj_dan_baris(&g, &nama, &isi.sj).await?;
         if s.status == SELESAI {
@@ -877,6 +879,7 @@ pub async fn sampai_gudang(State(g): St, headers: HeaderMap, Json(isi): Json<Aks
         if s.tiba.is_empty() {
             return Err(AppError::salah("Tandai Sampai Toko dulu sebelum Sampai Gudang"));
         }
+        let jam = jam_tekan(isi.jam.as_deref(), &s.tiba, &jam_sekarang());
         let mut tulis = kolom_order(&peta, &s.orders, 'S', pecahan_hari(&jam));
         let ditulis = tulis.len();
         tulis.push((rentang(TAB_SJ, &format!("G{0}", s.baris)), vec![vec![json!(SELESAI)]]));
@@ -886,7 +889,7 @@ pub async fn sampai_gudang(State(g): St, headers: HeaderMap, Json(isi): Json<Aks
         g.buang_papan();
         hasil?;
         g.buang_sla().await;
-        (s, peta)
+        (s, peta, jam)
     };
     // Klien lama: tetap lengkapi Ginee di sini seperti sebelumnya (di luar kunci tulis).
     if !isi.ginee_terpisah
