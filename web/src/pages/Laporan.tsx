@@ -29,6 +29,7 @@ export default function Laporan() {
     if (!kartu.current || !periode) return;
     setSimpan(true);
     try {
+      await document.fonts.ready;
       const { toBlob } = await import("html-to-image");
       const blob = await toBlob(kartu.current, { pixelRatio: 2, backgroundColor: "#ffffff", style: { margin: "0" } });
       if (blob) unduh(`Kartu_Laporan_${labelPeriode(periode).replace(/[^\w-]+/g, "_")}.png`, blob);
@@ -65,12 +66,12 @@ export default function Laporan() {
                   <img src="/logo.png" alt="" width={44} height={44} className="size-11" />
                 </div>
                 <div className="flex-1">
-                  <div className="flex justify-between text-xs font-semibold uppercase tracking-[0.18em] opacity-90">
-                    <span>Laporan Proses Ritel</span>
-                    <span>Honda Cengkareng</span>
+                  <div className="flex justify-between gap-4 text-xs font-semibold uppercase tracking-[0.18em] opacity-90">
+                    <span className="whitespace-nowrap">Laporan Proses Ritel</span>
+                    <span className="whitespace-nowrap">Honda Cengkareng</span>
                   </div>
-                  <p className="mt-1 text-2xl font-bold">{labelPeriode(periode)}</p>
-                  <span className="mt-2 inline-block rounded-full bg-white/25 px-3 py-1 text-sm font-bold">{nada.lencana}</span>
+                  <p className="mt-1 whitespace-nowrap text-2xl font-bold">{labelPeriode(periode)}</p>
+                  <span className="mt-2 inline-block whitespace-nowrap rounded-full bg-white/25 px-3 py-1 text-sm font-bold">{nada.lencana}</span>
                   <p className="mt-2 text-sm">Dari total <b>{fmtAngka(k.total)} order</b>, sebanyak {fmtAngka(k.lewat)} order melewati batas waktu SLA.</p>
                 </div>
               </div>
@@ -113,7 +114,7 @@ export default function Laporan() {
                   <p className="mb-2 text-sm font-semibold">Ringkasan per Tipe Order</p>
                   <div className="overflow-hidden rounded-xl border border-garis">
                     <table className="w-full text-sm">
-                      <thead className="text-xs text-redup">
+                      <thead className="whitespace-nowrap text-xs text-redup">
                         <tr className="border-b border-garis"><th className="px-3 py-2 text-left">Tipe Order</th><th className="px-3 py-2 text-center">Total Order</th><th className="px-3 py-2 text-center">Total Produk (Qty)</th><th className="px-3 py-2 text-center">Tepat Waktu</th><th className="px-3 py-2 text-center">Lewat Tepat Waktu</th></tr>
                       </thead>
                       <tbody>
