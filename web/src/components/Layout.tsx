@@ -3,7 +3,7 @@ import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { api } from "../lib/api";
 import { segarkanData } from "../lib/data";
 import { useGulirHalus } from "../lib/gerak";
-import { izinNotif, matikanNotif, nyalakanNotif, tesNotif, tutupKotak, useKotakNotif, useNotifAktif, usePantauSampai } from "../lib/notif";
+import { izinNotif, matikanNotif, nyalakanNotif, sudahDiklik, tesNotif, tutupKotak, useKotakNotif, useNotifAktif, usePantauSampai } from "../lib/notif";
 import type { Pengguna } from "../lib/tipe";
 
 const MENU = [
@@ -45,6 +45,17 @@ export function Layout({ pengguna }: { pengguna: Pengguna }) {
   const kotakNotif = useKotakNotif();
   const izin = izinNotif();
   const hanyaHalaman = notifAktif && izin !== "granted";
+  const [diklik, setDiklik] = useState(sudahDiklik);
+  useEffect(() => {
+    if (diklik) return;
+    const tandai = () => setDiklik(true);
+    window.addEventListener("pointerdown", tandai, { once: true });
+    window.addEventListener("keydown", tandai, { once: true });
+    return () => {
+      window.removeEventListener("pointerdown", tandai);
+      window.removeEventListener("keydown", tandai);
+    };
+  }, [diklik]);
 
   const ubahNotif = async () => {
     if (notifAktif) {
@@ -151,6 +162,11 @@ export function Layout({ pengguna }: { pengguna: Pengguna }) {
             <span>{info.teks}</span>
             <button type="button" className="cursor-pointer text-sm underline" onClick={() => setInfo(null)}>Tutup</button>
           </div>
+        )}
+        {admin && notifAktif && !diklik && (
+          <p role="status" className="mb-4 rounded-[10px] border border-[#efd2a8] bg-waspada-muda px-4 py-3 text-sm font-medium text-waspada">
+            Suara notifikasi belum aktif. Klik di mana saja di halaman ini sekali (Chrome memblokir suara sampai halaman diklik setelah dimuat ulang).
+          </p>
         )}
         <Outlet />
       </main>
