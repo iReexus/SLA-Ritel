@@ -27,7 +27,7 @@ const kabari = () => pendengar.forEach((f) => f());
 
 function bacaAktif(): boolean {
   try {
-    return localStorage.getItem(KUNCI_AKTIF) === "1" && typeof Notification !== "undefined" && Notification.permission === "granted";
+    return localStorage.getItem(KUNCI_AKTIF) === "1";
   } catch {
     return false;
   }
@@ -44,6 +44,66 @@ export function useNotifAktif(): boolean {
 }
 
 export const notifDidukung = () => typeof window !== "undefined" && "Notification" in window;
+
+/** Izin notifikasi Windows/Chrome: granted, denied, default, atau tidak-didukung. */
+export const izinNotif = (): NotificationPermission | "tidak-didukung" => (notifDidukung() ? Notification.permission : "tidak-didukung");
+
+/* ---------- Kotak notifikasi di halaman (cadangan bila notifikasi Windows tidak muncul) ---------- */
+
+export interface Kejadian {
+  id: number;
+  judul: string;
+  isi: string;
+  jenis: Jenis;
+}
+
+let kotak: Kejadian[] = [];
+let idKejadian = 0;
+const pendengarKotak = new Set<() => void>();
+
+export function useKotakNotif(): Kejadian[] {
+  return useSyncExternalStore(
+    (f) => {
+      pendengarKotak.add(f);
+      return () => pendengarKotak.delete(f);
+    },
+    () => kotak
+  );
+}
+
+export function tutupKotak(id?: number) {
+  kotak = id === undefined ? [] : kotak.filter((k) => k.id !== id);
+  pendengarKotak.forEach((f) => f());
+}
+
+function tambahKotak(judul: string, isi: string, jenis: Jenis) {
+  kotak = [{ id: ++idKejadian, judul, isi, jenis }, ...kotak].slice(0, 6);
+  pendengarKotak.forEach((f) => f());
+  kedipJudul(judul);
+}
+
+/* Judul tab berkedip selama tab di belakang, supaya terlihat di taskbar. */
+let judulAsli = "";
+let kedip: ReturnType<typeof setInterval> | null = null;
+function kedipJudul(teks: string) {
+  if (typeof document === "undefined" || !document.hidden) return;
+  if (!kedip) judulAsli = document.title;
+  else clearInterval(kedip);
+  let ganti = false;
+  kedip = setInterval(() => {
+    ganti = !ganti;
+    document.title = ganti ? `🔔 ${teks}` : judulAsli;
+  }, 1000);
+}
+if (typeof document !== "undefined") {
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && kedip) {
+      clearInterval(kedip);
+      kedip = null;
+      document.title = judulAsli;
+    }
+  });
+}
 
 /* ---------- Suara ---------- */
 
@@ -94,12 +154,24 @@ export function bunyikan(jenis: Jenis) {
 
 export type HasilNyala = "aktif" | "ditolak" | "tidak-didukung";
 
-/** Dipanggil dari klik tombol (Chrome butuh klik untuk minta izin dan memutar suara). */
+/**
+ * Dipanggil dari klik tombol (Chrome butuh klik untuk minta izin dan memutar suara).
+ * Tanpa izin pun tetap nyala: kotak di halaman + suara + judul tab berkedip.
+ */
 export async function nyalakanNotif(): Promise<HasilNyala> {
-  if (!notifDidukung()) return "tidak-didukung";
   konteksAudio();
-  const izin = Notification.permission === "default" ? await Notification.requestPermission() : Notification.permission;
-  if (izin !== "granted") return "ditolak";
+  let hasil: HasilNyala = "tidak-didukung";
+  if (notifDidukung()) {
+    let izin = Notification.permission;
+    if (izin === "default") {
+      try {
+        izin = await Notification.requestPermission();
+      } catch {
+        // Chrome lama memakai callback; anggap belum diizinkan.
+      }
+    }
+    hasil = izin === "granted" ? "aktif" : "ditolak";
+  }
   aktif = true;
   try {
     localStorage.setItem(KUNCI_AKTIF, "1");
@@ -107,8 +179,13 @@ export async function nyalakanNotif(): Promise<HasilNyala> {
     // abaikan
   }
   kabari();
-  tampilkan("Notifikasi aktif", "Chrome akan berbunyi saat surat jalan sampai toko atau sampai gudang.", "sla-ritel-tes", "toko");
-  return "aktif";
+  tesNotif();
+  return hasil;
+}
+
+/** Contoh notifikasi untuk mengecek suara, notifikasi Windows, dan kotak di halaman. */
+export function tesNotif() {
+  tampilkan("Tes notifikasi", "Contoh: SJ-RTL-000000-000 · SPRINTER · 12:00 · 3 order", "sla-ritel-tes", "toko");
 }
 
 export function matikanNotif() {
@@ -123,6 +200,8 @@ export function matikanNotif() {
 
 function tampilkan(judul: string, isi: string, tag: string, jenis: Jenis) {
   bunyikan(jenis);
+  tambahKotak(judul, isi, jenis);
+  if (izinNotif() !== "granted") return;
   try {
     const n = new Notification(judul, { body: isi, tag, icon: "/logo.png", badge: "/favicon.png" });
     n.onclick = () => {
@@ -181,7 +260,7 @@ export function amatiRingkas(d: Ringkas) {
   }
   if (!sudahDicatat) bersihkanKlaim();
   sudahDicatat = true;
-  if (!aktif || !notifDidukung() || Notification.permission !== "granted") return;
+  if (!aktif) return;
   for (const { s, jenis } of kejadian) {
     if (!klaim(s.sj, jenis)) continue;
     const judul = jenis === "toko" ? `Sampai Toko: ${s.sj}` : `Sampai Gudang: ${s.sj}`;
