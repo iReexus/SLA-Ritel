@@ -10,7 +10,8 @@ import type { SuratJalan } from "./tipe";
  */
 
 const KUNCI_AKTIF = "sla-ritel:notif-sampai";
-const AWALAN_SUDAH = "sla-ritel:notif:";
+// v2: tab lama (versi tanpa ucapan) tidak lagi "mengambil" giliran bunyi dari tab baru.
+const AWALAN_SUDAH = "sla-ritel:notif2:";
 /** Jeda cek saat notifikasi aktif. Chrome bisa memperlambat tab yang tersembunyi sampai sekitar 1 menit. */
 const JEDA_PANTAU = 15000;
 
@@ -154,12 +155,13 @@ export function bunyikan(jenis: Jenis) {
 
 let suaraId: SpeechSynthesisVoice | null | undefined;
 
+/** Suara Indonesia: utamakan yang terpasang di komputer (tidak butuh internet), lalu suara Google. */
 function pilihSuara(): SpeechSynthesisVoice | null {
-  if (suaraId) return suaraId;
+  if (suaraId !== undefined) return suaraId;
   const semua = speechSynthesis.getVoices();
   if (!semua.length) return null;
   const id = semua.filter((v) => v.lang.toLowerCase().replace("_", "-").startsWith("id"));
-  suaraId = id.find((v) => /google/i.test(v.name)) ?? id[0] ?? null;
+  suaraId = id.find((v) => v.localService) ?? id.find((v) => /google/i.test(v.name)) ?? id[0] ?? null;
   return suaraId;
 }
 
@@ -168,6 +170,7 @@ if (typeof window !== "undefined" && "speechSynthesis" in window) {
     suaraId = undefined;
     pilihSuara();
   });
+  pilihSuara();
 }
 
 /** Ada suara Bahasa Indonesia di browser ini? (tanpa itu, ucapan memakai suara bawaan browser) */
@@ -176,18 +179,47 @@ export const adaSuaraIndonesia = () => typeof window !== "undefined" && "speechS
 /** Nama dari sheet huruf besar semua; diubah jadi "Agung" supaya tidak dieja per huruf. */
 const namaRapi = (n: string) => n.toLowerCase().replace(/(^|\s)\S/g, (h) => h.toUpperCase());
 
+/** Chrome hanya mau bersuara kalau halaman ini sudah pernah diklik/diketik sejak dimuat. */
+export function sudahDiklik(): boolean {
+  const ua = (navigator as Navigator & { userActivation?: { hasBeenActive: boolean } }).userActivation;
+  return ua ? ua.hasBeenActive : true;
+}
+
+let mulaiBicara = 0;
+
+function bicara(teks: string, suara: SpeechSynthesisVoice | null, ulang: boolean) {
+  const u = new SpeechSynthesisUtterance(teks);
+  u.lang = suara?.lang ?? "id-ID";
+  if (suara) u.voice = suara;
+  u.rate = 0.95;
+  u.volume = 1;
+  u.onstart = () => {
+    mulaiBicara = Date.now();
+  };
+  u.onend = () => {
+    mulaiBicara = 0;
+  };
+  u.onerror = (e) => {
+    mulaiBicara = 0;
+    console.warn("[notif] ucapan gagal:", e.error, suara?.name);
+    // Suara online (Google) bisa gagal diam-diam; ulangi sekali dengan suara lain di komputer.
+    if (ulang && e.error !== "interrupted" && e.error !== "canceled" && e.error !== "not-allowed") {
+      const lokal = speechSynthesis.getVoices().find((v) => v.localService && v !== suara && v.lang.toLowerCase().startsWith("id")) ?? null;
+      bicara(teks, lokal, false);
+    }
+  };
+  speechSynthesis.speak(u);
+}
+
 function ucapkan(teks: string) {
   if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
   try {
-    const u = new SpeechSynthesisUtterance(teks);
-    u.lang = "id-ID";
-    const v = pilihSuara();
-    if (v) u.voice = v;
-    u.rate = 0.95;
-    // Antrean bawaan browser: beberapa kejadian diucapkan berurutan.
-    setTimeout(() => speechSynthesis.speak(u), 500);
-  } catch {
-    // abaikan: nada tetap berbunyi
+    // Chrome kadang "macet" (masih dianggap berbicara/dijeda tanpa suara): bersihkan dulu.
+    if (speechSynthesis.paused) speechSynthesis.resume();
+    if (speechSynthesis.speaking && (!mulaiBicara || Date.now() - mulaiBicara > 10000)) speechSynthesis.cancel();
+    setTimeout(() => bicara(teks, pilihSuara(), true), 600);
+  } catch (e) {
+    console.warn("[notif] ucapan gagal:", e);
   }
 }
 
@@ -278,7 +310,7 @@ function bersihkanKlaim() {
     const batas = Date.now() - 2 * 24 * 3600 * 1000;
     for (let i = localStorage.length - 1; i >= 0; i--) {
       const k = localStorage.key(i);
-      if (k?.startsWith(AWALAN_SUDAH) && Number(localStorage.getItem(k)) < batas) localStorage.removeItem(k);
+      if (k?.startsWith("sla-ritel:notif:") || (k?.startsWith(AWALAN_SUDAH) && Number(localStorage.getItem(k)) < batas)) localStorage.removeItem(k);
     }
   } catch {
     // abaikan
