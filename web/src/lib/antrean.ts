@@ -14,6 +14,8 @@ export interface TekanTertunda {
   nama: string;
   /** Waktu tekan (epoch ms). */
   ditekan: number;
+  /** Posisi HP saat tombol ditekan; dinilai server terhadap titik toko/gudang. Tidak ada pada tekan lama. */
+  lokasi?: { lat: number; lng: number; akurasi: number };
 }
 
 const KUNCI = "sprinter-antrean";
