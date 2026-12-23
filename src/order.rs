@@ -676,12 +676,8 @@ pub async fn edit_order(State(g): St, headers: HeaderMap, Json(isi): Json<EditOr
         let tampil = |jam: &str| if jam.is_empty() { "-".to_string() } else { jam.to_string() };
         g.catat("ADMIN", "EDIT_JAM_SJ", &s.sj, &daftar, &format!("toko: {} -> {} · gudang: {} -> {}", tampil(&s.tiba), tampil(&jam.tiba), tampil(&s.kembali), tampil(&jam.kembali))).await;
     }
-    if jam.status == SELESAI && !tambah.is_empty() {
-        let hasil = async { lengkapi_ginee(&g, &tambah, &g.baris_order().await?).await };
-        if let Err(e) = hasil.await {
-            tracing::warn!("gagal melengkapi data Ginee setelah edit {}: {}", s.sj, e.pesan);
-        }
-    }
+    // Data Ginee (konsumen, jam picker, SKU) untuk order hasil edit diambil halaman
+    // Input Order lewat /api/admin/order/ginee sesudah simpan, apa pun status SJ-nya.
     ok(json!({ "ditambah": tambah.len(), "dihapus": hapus.len() }))
 }
 
