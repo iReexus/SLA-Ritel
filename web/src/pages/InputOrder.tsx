@@ -11,7 +11,7 @@ import { useSegarOtomatis } from "../lib/segar";
 import { labelTanggal, pecahPicker } from "../lib/sla";
 import type { SuratJalan } from "../lib/tipe";
 
-function EditOrder({ surat, daftarPicker, daftarSprinter, onTutup, onSelesai }: { surat: SuratJalan; daftarPicker: string[]; daftarSprinter: { nama: string; aktif: boolean }[]; onTutup: () => void; onSelesai: () => void }) {
+function EditOrder({ surat, daftarPicker, daftarSprinter, onTutup, onSelesai }: { surat: SuratJalan; daftarPicker: string[]; daftarSprinter: { nama: string; aktif: boolean }[]; onTutup: () => void; onSelesai: (orders: string[]) => void }) {
   const [teks, setTeks] = useState(surat.orders.join("\n"));
   const [bawaan, setBawaan] = useState<string[]>([]);
   const [per, setPer] = useState<Record<string, string[]>>({});
@@ -48,7 +48,7 @@ function EditOrder({ surat, daftarPicker, daftarSprinter, onTutup, onSelesai }: 
     try {
       const pickerOrder = Object.fromEntries(tambahan.map((o) => [o, (per[o] ?? bawaan).join(", ")]));
       await api.kirimJson("/api/admin/sj-edit", { sj: surat.sj, orders, pickerOrder, sprinter, tiba: tiba.trim(), kembali: kembali.trim(), ...(bawaan.length ? { picker: bawaan.join(", ") } : {}) });
-      onSelesai();
+      onSelesai(orders);
     } catch (e) {
       setGalat(e instanceof Error ? e.message : "Gagal menyimpan");
     } finally {
@@ -837,10 +837,23 @@ export default function InputOrder() {
           daftarPicker={daftarPicker}
           daftarSprinter={data.sprinter}
           onTutup={() => setEdit(null)}
-          onSelesai={() => {
+          onSelesai={(orders) => {
+            const sj = edit.sj;
             setEdit(null);
             void muat();
             segarkanData();
+            // Nopes yang ditambah lewat Edit (dan SJ yang jamnya diisi admin) belum
+            // pernah diambil dari Ginee. Ambil di latar seperti sesudah Input Order;
+            // order yang datanya sudah lengkap dilewati server.
+            const pesan = `${sj} tersimpan.`;
+            setHasil({ jenis: "ok", teks: `${pesan} Mengambil data Ginee...` });
+            api
+              .kirimJson<{ item: DetailSj["item"]; kurang: string[] }>("/api/admin/order/ginee", { orders })
+              .then((g) => {
+                setHasil({ jenis: "ok", teks: g.kurang.length ? `${pesan} Data Ginee belum lengkap untuk ${g.kurang.join(", ")}. Buka Edit lalu Simpan lagi nanti untuk mencoba ulang.` : pesan });
+                segarkanData();
+              })
+              .catch((e: unknown) => setHasil({ jenis: "err", teks: `${pesan} Data Ginee belum terambil (${e instanceof Error ? e.message : "galat"}). Buka Edit lalu Simpan lagi untuk mencoba ulang.` }));
           }}
         />
       )}
