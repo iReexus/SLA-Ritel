@@ -2,6 +2,8 @@ use std::{env, fs};
 
 use base64::{Engine, engine::general_purpose::STANDARD};
 
+use crate::lokasi::AturanLokasi;
+
 pub struct Config {
     pub service_account_json: String,
     pub sheet_id: String,
@@ -10,6 +12,8 @@ pub struct Config {
     pub admin_pin_awal: String,
     pub aman: bool,
     pub pin_hash: bool,
+    /// Batas lokasi tombol sprinter; `None` bila dimatikan (`CEK_LOKASI=0`).
+    pub lokasi: Option<AturanLokasi>,
 }
 
 fn muat_env_lokal() {
@@ -59,6 +63,7 @@ impl Config {
             admin_pin_awal,
             aman: env::var("VERCEL").is_ok() || env::var("COOKIE_SECURE").is_ok_and(|v| v == "1"),
             pin_hash: env::var("PIN_HASH").is_ok_and(|v| v == "1"),
+            lokasi: AturanLokasi::dari_env()?,
         })
     }
 }

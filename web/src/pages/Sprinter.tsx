@@ -4,6 +4,7 @@ import { Muncul, Tombol } from "../components/ui";
 import { bacaAntrean, bisaDiulang, simpanAntrean, UMUR_ANTREAN, type TekanTertunda } from "../lib/antrean";
 import { api, GalatApi } from "../lib/api";
 import { periodeBawaan, saringan, type InfoBulan, type Periode } from "../lib/data";
+import { GalatLokasi, nilaiTitik, useLokasi, type AturanLokasi, type NilaiTitik } from "../lib/lokasi";
 import { useSegarOtomatis } from "../lib/segar";
 import { fmtAngka, labelTanggal } from "../lib/sla";
 
@@ -20,6 +21,8 @@ interface Tugas {
 interface DataTugas {
   nama: string;
   tugas: Tugas[];
+  /** Batas lokasi tombol; null bila dimatikan server. */
+  lokasi?: AturanLokasi | null;
 }
 
 interface RiwayatSj {
@@ -167,8 +170,15 @@ function Tahap({ judul, jam, aktif, selesai }: { judul: string; jam: string; akt
   );
 }
 
-function KartuTugas({ t, sibuk, onSampai, onKembali }: { t: Tugas; sibuk: boolean; onSampai: () => void; onKembali: () => void }) {
+const NADA_LOKASI: Record<NilaiTitik["nada"], string> = {
+  ok: "text-ok-teks",
+  waspada: "text-waspada",
+  bahaya: "text-bahaya-teks"
+};
+
+function KartuTugas({ t, sibuk, mengecek, lokasi, onSampai, onKembali }: { t: Tugas; sibuk: boolean; mengecek: boolean; lokasi: NilaiTitik; onSampai: () => void; onKembali: () => void }) {
   const tiba = t.status === "arrived";
+  const kunci = sibuk || mengecek || lokasi.boleh === false;
   return (
     <article className="overflow-hidden rounded-2xl border border-garis bg-white shadow-sm">
       <div className={`h-1 ${tiba ? "bg-ok" : "bg-merek"}`} />
@@ -193,10 +203,11 @@ function KartuTugas({ t, sibuk, onSampai, onKembali }: { t: Tugas; sibuk: boolea
           <Tahap judul="Kembali gudang" jam="" aktif={tiba} selesai={false} />
         </ol>
         {tiba ? (
-          <Tombol varian="utama" besar className="mt-3 w-full gap-2 rounded-xl" disabled={sibuk} onClick={onKembali}><Ikon d={IKON.gudang} />Sampai Gudang</Tombol>
+          <Tombol varian="utama" besar className="mt-3 w-full gap-2 rounded-xl" disabled={kunci} onClick={onKembali}><Ikon d={IKON.gudang} />{mengecek ? "Mengecek lokasi..." : "Sampai Gudang"}</Tombol>
         ) : (
-          <Tombol varian="utama" besar className="mt-3 w-full gap-2 rounded-xl" disabled={sibuk} onClick={onSampai}><Ikon d={IKON.toko} />Sampai Toko</Tombol>
+          <Tombol varian="utama" besar className="mt-3 w-full gap-2 rounded-xl" disabled={kunci} onClick={onSampai}><Ikon d={IKON.toko} />{mengecek ? "Mengecek lokasi..." : "Sampai Toko"}</Tombol>
         )}
+        {lokasi.teks && <p role="status" aria-live="polite" className={`mt-2 text-center text-sm font-medium ${NADA_LOKASI[lokasi.nada]}`}>{lokasi.teks}</p>}
       </div>
     </article>
   );
@@ -236,6 +247,9 @@ export default function Sprinter() {
   const [pesan, setPesan] = useState("");
   const [galatKirim, setGalatKirim] = useState("");
   const [mengirim, setMengirim] = useState(false);
+  const [mengecek, setMengecek] = useState("");
+  /** Tekan yang ditolak karena lokasi: pesannya ditampilkan di kartu SJ itu sampai ditekan lagi. */
+  const [tolakLokasi, setTolakLokasi] = useState<{ sj: string; teks: string; waktu: number } | null>(null);
   const [antrean, setAntrean] = useState<TekanTertunda[]>(() => bacaAntrean());
   const antreanRef = useRef(antrean);
   const namaRef = useRef("");
@@ -350,8 +364,8 @@ export default function Sprinter() {
         try {
           const kembali = item.aksi === "kembali";
           const r = kembali
-            ? await api.kirimAndal<{ sudah: boolean; jam: string }>("/api/sprinter/kembali", { sj: item.sj, jam: item.jam, gineeTerpisah: true })
-            : await api.kirimAndal<{ sudah: boolean; jam: string }>("/api/sprinter/sampai", { sj: item.sj, jam: item.jam });
+            ? await api.kirimAndal<{ sudah: boolean; jam: string }>("/api/sprinter/kembali", { sj: item.sj, jam: item.jam, gineeTerpisah: true, lokasi: item.lokasi })
+            : await api.kirimAndal<{ sudah: boolean; jam: string }>("/api/sprinter/sampai", { sj: item.sj, jam: item.jam, lokasi: item.lokasi });
           const jam = r.jam || item.jam;
           ubahAntrean((a) => a.filter((x) => x !== item));
           if (!antreanRef.current.some((x) => x.sj === item.sj)) ubahLokal(item.sj, { aksi: item.aksi, jam, sampai: Date.now() + UMUR_TIMPA });
@@ -401,14 +415,40 @@ export default function Sprinter() {
     };
   }, [adaTertunda, tamu, kirimAntrean, data?.nama]);
 
-  const tekan = (t: Tugas, aksi: TekanTertunda["aksi"]) => {
+  const aturanLokasi = data?.lokasi ?? null;
+  const pantauLokasi = !!aturanLokasi && !tamu && layar === "tugas" && (data?.tugas.length ?? 0) > 0;
+  const { keadaan: keadaanLokasi, ambilSegar } = useLokasi(pantauLokasi);
+
+  const tekan = async (t: Tugas, aksi: TekanTertunda["aksi"]) => {
     const nama = data?.nama ?? namaRef.current;
-    if (!nama) return;
+    if (!nama || mengecek) return;
+    // Jam diambil saat tombol ditekan, sebelum menunggu GPS.
     const jam = jamLokal();
+    const ditekan = Date.now();
     setGalat("");
+    setTolakLokasi(null);
+    let lokasi: TekanTertunda["lokasi"];
+    if (aturanLokasi) {
+      const tujuan = aksi === "tiba" ? "toko" : "gudang";
+      setMengecek(t.sj);
+      try {
+        const p = await ambilSegar();
+        const nilai = nilaiTitik({ jenis: "ada", posisi: p }, aturanLokasi, tujuan);
+        if (!nilai.boleh) {
+          setTolakLokasi({ sj: t.sj, teks: nilai.teks, waktu: Date.now() });
+          return;
+        }
+        lokasi = { lat: p.lat, lng: p.lng, akurasi: p.akurasi };
+      } catch (e) {
+        setTolakLokasi({ sj: t.sj, teks: e instanceof GalatLokasi ? e.message : "Lokasi HP belum didapat. Coba lagi.", waktu: Date.now() });
+        return;
+      } finally {
+        setMengecek("");
+      }
+    }
     setPesan(aksi === "tiba" ? `${t.sj} sampai toko jam ${jamPendek(jam)}, menyimpan...` : `Menyimpan ${t.sj} sampai gudang...`);
     // Disimpan di HP dulu, jadi tidak hilang walau sinyal putus atau layar langsung dikunci.
-    ubahAntrean((a) => [...a, { sj: t.sj, aksi, jam, nama, ditekan: Date.now() }]);
+    ubahAntrean((a) => [...a, { sj: t.sj, aksi, jam, nama, ditekan, lokasi }]);
     ubahLokal(t.sj, { aksi, jam, sampai: Number.POSITIVE_INFINITY });
     if (aksi === "tiba") {
       setSibuk(t.sj);
@@ -547,7 +587,18 @@ export default function Sprinter() {
             )}
             {tugas.map((t, i) => (
               <Muncul key={t.sj} jeda={i * 0.05}>
-                <KartuTugas t={t} sibuk={sibuk === t.sj} onSampai={() => tekan(t, "tiba")} onKembali={() => tekan(t, "kembali")} />
+                <KartuTugas
+                  t={t}
+                  sibuk={sibuk === t.sj}
+                  mengecek={mengecek === t.sj}
+                  lokasi={
+                    tolakLokasi?.sj === t.sj && !(keadaanLokasi.jenis === "ada" && keadaanLokasi.posisi.waktu > tolakLokasi.waktu)
+                      ? { boleh: null, teks: tolakLokasi.teks, nada: "bahaya" }
+                      : nilaiTitik(keadaanLokasi, aturanLokasi, t.status === "arrived" ? "gudang" : "toko")
+                  }
+                  onSampai={() => void tekan(t, "tiba")}
+                  onKembali={() => void tekan(t, "kembali")}
+                />
               </Muncul>
             ))}
           </>

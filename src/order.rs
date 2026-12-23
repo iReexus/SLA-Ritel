@@ -15,6 +15,7 @@ use crate::{
     dasbor::indeks_sku,
     error::{AppError, Hasil, ok},
     ginee::{InfoGinee, cari_aman, cari_nama, token_dari},
+    lokasi::{AturanLokasi, PosisiTekan, Tujuan},
     gudang::{
         Gudang, MENUNGGU, SAMPAI_TOKO, SEBAGIAN, SELESAI, SuratJalan, TAB_PICKER, TAB_SISTEM, TAB_SJ, TAB_SKU, TAB_SLA, TAB_SPRINTER, aktif_di, normal_order, order_valid,
         peta_baris_order, salin_format, sel,
@@ -791,7 +792,8 @@ pub async fn tugas(State(g): St, headers: HeaderMap) -> Hasil<Json<Value>> {
     aktif_di(&papan.sprinter, &nama)?;
     let mut tugas: Vec<Value> = papan.surat.iter().filter(|s| s.sprinter == nama && s.status != SELESAI).map(json_tugas).collect();
     tugas.reverse();
-    ok(json!({ "nama": nama, "tugas": tugas, "sekarang": jam_sekarang() }))
+    let lokasi = g.cfg.lokasi.as_ref().map(AturanLokasi::json);
+    ok(json!({ "nama": nama, "tugas": tugas, "sekarang": jam_sekarang(), "lokasi": lokasi }))
 }
 
 fn json_tugas(s: &SuratJalan) -> Value {
@@ -827,6 +829,17 @@ pub struct AksiSj {
     /// jadi Sampai Gudang tidak perlu menunggu Ginee. Klien lama tidak mengirim ini.
     #[serde(default, rename = "gineeTerpisah")]
     ginee_terpisah: bool,
+    /// Posisi HP saat tombol ditekan (klien sejak cek lokasi). Klien lama tidak mengirim ini.
+    #[serde(default)]
+    lokasi: Option<PosisiTekan>,
+}
+
+/// Nilai lokasi tekan terhadap titik tujuan. `Ok(keterangan untuk log)` atau galat untuk sprinter.
+fn cek_lokasi(g: &Gudang, tujuan: Tujuan, posisi: Option<PosisiTekan>) -> Hasil<String> {
+    match &g.cfg.lokasi {
+        None => Ok(String::new()),
+        Some(aturan) => aturan.periksa(tujuan, posisi).map(|k| format!(" · {k}")).map_err(AppError::salah),
+    }
 }
 
 /// Baca segar surat jalan milik sprinter ini + kolom C "data sla" dalam satu request.
@@ -853,13 +866,14 @@ pub async fn sampai_toko(State(g): St, headers: HeaderMap, Json(isi): Json<AksiS
     if !s.tiba.is_empty() || s.status == SAMPAI_TOKO || s.status == SELESAI {
         return ok(json!({ "sudah": true, "jam": s.tiba }));
     }
+    let ket_lokasi = cek_lokasi(&g, Tujuan::Toko, isi.lokasi)?;
     // Klien baru mengirim jam saat tombol ditekan, supaya tekan yang baru terkirim
     // setelah sinyal kembali tetap tercatat di jam aslinya.
     let jam = jam_tekan(isi.jam.as_deref(), &s.keluar, &jam_sekarang());
     let mut tulis = kolom_order(&peta, &s.orders, 'K', pecahan_hari(&jam));
     let ditulis = tulis.len();
     tulis.push((rentang(TAB_SJ, &format!("G{0}:H{0}", s.baris)), vec![vec![json!(SAMPAI_TOKO), json!(jam)]]));
-    let (detail, daftar) = (format!("{ditulis} order · jam {jam}"), s.orders.join(","));
+    let (detail, daftar) = (format!("{ditulis} order · jam {jam}{ket_lokasi}"), s.orders.join(","));
     let (hasil, ()) = tokio::join!(g.sheets.tulis_banyak(tulis), g.catat(&nama, "SAMPAI_TOKO", &s.sj, &daftar, &detail));
     g.buang_papan();
     hasil?;
@@ -879,12 +893,13 @@ pub async fn sampai_gudang(State(g): St, headers: HeaderMap, Json(isi): Json<Aks
         if s.tiba.is_empty() {
             return Err(AppError::salah("Tandai Sampai Toko dulu sebelum Sampai Gudang"));
         }
+        let ket_lokasi = cek_lokasi(&g, Tujuan::Gudang, isi.lokasi)?;
         let jam = jam_tekan(isi.jam.as_deref(), &s.tiba, &jam_sekarang());
         let mut tulis = kolom_order(&peta, &s.orders, 'S', pecahan_hari(&jam));
         let ditulis = tulis.len();
         tulis.push((rentang(TAB_SJ, &format!("G{0}", s.baris)), vec![vec![json!(SELESAI)]]));
         tulis.push((rentang(TAB_SJ, &format!("I{0}", s.baris)), vec![vec![json!(jam)]]));
-        let (detail, daftar) = (format!("{ditulis} order · jam {jam}"), s.orders.join(","));
+        let (detail, daftar) = (format!("{ditulis} order · jam {jam}{ket_lokasi}"), s.orders.join(","));
         let (hasil, ()) = tokio::join!(g.sheets.tulis_banyak(tulis), g.catat(&nama, "SAMPAI_GUDANG", &s.sj, &daftar, &detail));
         g.buang_papan();
         hasil?;

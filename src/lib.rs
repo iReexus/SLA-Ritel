@@ -5,6 +5,7 @@ pub mod dasbor;
 pub mod error;
 pub mod ginee;
 pub mod gudang;
+pub mod lokasi;
 pub mod order;
 pub mod sheets;
 pub mod waktu;

@@ -31,6 +31,11 @@ Kalau organisasi memblokir pembuatan key (`iam.disableServiceAccountKeyCreation`
 | `PIN_PEPPER` | String acak minimal 32 karakter, beda dari di atas, jangan pernah diganti setelah dipakai |
 | `ADMIN_PIN_AWAL` | PIN admin pertama, 6-12 digit. Setelah login ganti lewat menu Pengaturan |
 | `PIN_HASH` | `0` selama Apps Script lama masih jalan, `1` setelah cutover |
+| `LOKASI_TOKO` | Opsional. Titik toko `lat,lng` untuk tombol Sampai Toko. Bawaan: `-6.200535981117941,106.61508412926736` |
+| `LOKASI_GUDANG` | Opsional. Titik gudang `lat,lng` untuk tombol Sampai Gudang. Bawaan: `-6.201152719828335,106.61717231920744` |
+| `RADIUS_LOKASI_M` | Opsional. Radius tombol sprinter dari titiknya, meter. Bawaan `100` (toko dan gudang hanya ~240 m berjarak) |
+| `AKURASI_MAKS_M` | Opsional. Bacaan GPS yang lebih kasar dari ini ditolak, meter. Bawaan `150` |
+| `CEK_LOKASI` | Opsional. `0` mematikan cek lokasi tombol sprinter |
 
 Buat string acak di PowerShell:
 
