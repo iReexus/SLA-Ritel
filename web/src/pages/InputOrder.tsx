@@ -22,7 +22,7 @@ function EditOrder({ surat, daftarPicker, daftarSprinter, onTutup, onSelesai }: 
   const [kirim, setKirim] = useState(false);
   const orders = pecahOrder(teks);
   const tambahan = [...new Set(orders.filter((o) => !surat.orders.includes(o)))];
-  const opsiSprinter = [...new Set([surat.sprinter, ...daftarSprinter.filter((s) => s.aktif).map((s) => s.nama)])];
+  const opsiSprinter = useMemo(() => urutAbjad([...new Set([surat.sprinter, ...daftarSprinter.filter((s) => s.aktif).map((s) => s.nama)])]), [surat.sprinter, daftarSprinter]);
 
   useEffect(() => {
     let batal = false;
@@ -68,14 +68,10 @@ function EditOrder({ surat, daftarPicker, daftarSprinter, onTutup, onSelesai }: 
         <p className="mt-1.5 text-xs font-medium text-redup">Order yang sudah ada tetap dengan picker-nya.</p>
       </div>
       <div className="mt-3 grid grid-cols-2 items-end gap-x-2 gap-y-2.5 sm:grid-cols-3 sm:gap-x-3">
-        <label htmlFor="edit-sprinter" className="col-span-2 flex flex-col gap-1.5 text-sm font-semibold sm:col-span-1">
-          Sprinter
-          <select id="edit-sprinter" value={sprinter} onChange={(e) => setSprinter(e.target.value)} className={kontrol}>
-            {opsiSprinter.map((n) => (
-              <option key={n} value={n}>{n}</option>
-            ))}
-          </select>
-        </label>
+        <div className="col-span-2 flex flex-col gap-1.5 text-sm font-semibold sm:col-span-1">
+          <label htmlFor="edit-sprinter">Sprinter</label>
+          <PilihSatuNama id="edit-sprinter" jenis="sprinter" daftar={opsiSprinter} nilai={sprinter} onUbah={setSprinter} wajib />
+        </div>
         <label htmlFor="edit-tiba" className="flex flex-col gap-1.5 text-sm font-semibold">
           Jam sampai toko
           <span className="relative block">
@@ -194,11 +190,13 @@ function cariPicker(daftar: string[], q: string): string[] {
 const urutAbjad = (daftar: string[]) => [...daftar].sort((a, b) => a.localeCompare(b, "id"));
 
 /**
- * Satu picker per baris. Bisa diketik: saran muncul sambil mengetik,
+ * Satu nama (picker atau sprinter). Bisa diketik: saran muncul sambil mengetik,
  * panah atas/bawah pindah, Enter atau Tab memilih yang disorot.
+ * `wajib`: kolom yang dikosongkan kembali ke nama lama.
  */
-function PilihSatuPicker({ daftar, nilai, onUbah, label, salah }: { daftar: string[]; nilai: string; onUbah: (v: string) => void; label: string; salah?: boolean }) {
-  const id = useId();
+function PilihSatuNama({ id: idLuar, jenis, daftar, nilai, onUbah, label, salah, wajib }: { id?: string; jenis: "picker" | "sprinter"; daftar: string[]; nilai: string; onUbah: (v: string) => void; label?: string; salah?: boolean; wajib?: boolean }) {
+  const idOtomatis = useId();
+  const id = idLuar ?? idOtomatis;
   const [fokus, setFokus] = useState(false);
   const [teks, setTeks] = useState("");
   const [diketik, setDiketik] = useState(false);
@@ -230,8 +228,9 @@ function PilihSatuPicker({ daftar, nilai, onUbah, label, salah }: { daftar: stri
     setBuka(false);
     if (!diketik) return;
     setDiketik(false);
-    if (!q) onUbah("");
-    else if (daftar.includes(q)) onUbah(q);
+    if (!q) {
+      if (!wajib) onUbah("");
+    } else if (daftar.includes(q)) onUbah(q);
   };
   const tekan = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "ArrowDown") {
@@ -272,7 +271,7 @@ function PilihSatuPicker({ daftar, nilai, onUbah, label, salah }: { daftar: stri
         spellCheck={false}
         className={`${kontrol} min-w-0 pr-9 uppercase placeholder:normal-case placeholder:text-neutral-500 ${salah ? "border-bahaya-teks ring-1 ring-bahaya-teks" : ""}`}
         value={fokus ? teks : nilai}
-        placeholder="Ketik nama picker"
+        placeholder={`Ketik nama ${jenis}`}
         onFocus={(e) => {
           setFokus(true);
           setTeks(nilai);
@@ -314,7 +313,7 @@ function PilihSatuPicker({ daftar, nilai, onUbah, label, salah }: { daftar: stri
               </li>
             ))
           ) : (
-            <li className="px-3 py-2 text-sm text-redup">{daftar.length ? "Nama tidak ditemukan" : "Daftar picker belum termuat"}</li>
+            <li className="px-3 py-2 text-sm text-redup">{!daftar.length ? `Daftar ${jenis} belum termuat` : jenis === "sprinter" ? "Nama tidak ditemukan. Sprinter baru ditambah di menu Pengaturan." : "Nama tidak ditemukan"}</li>
           )}
         </ul>
       )}
@@ -522,7 +521,7 @@ export default function InputOrder() {
   const tanpaPicker = baris.filter((b) => b.order.trim() && !b.picker).length;
   const hari = tanggal ? HARI[new Date(`${tanggal}T00:00:00`).getDay()] : "";
   const sjBerikut = data && tanggal ? `SJ-RTL-${tanggal.slice(2, 4)}${tanggal.slice(5, 7)}${tanggal.slice(8, 10)}-${String(data.urutan).padStart(3, "0")}` : "";
-  const aktif = data?.sprinter.filter((s) => s.aktif) ?? [];
+  const sprinterAktif = useMemo(() => urutAbjad((data?.sprinter ?? []).filter((s) => s.aktif).map((s) => s.nama)), [data?.sprinter]);
   const bisaTambahBaris = orders.length < MAKS_ORDER && baris.length < MAKS_ORDER + 1;
   const bisaKirim = !kirim && orders.length > 0 && orders.length <= MAKS_ORDER && !tidakValid.length && !ganda.length && tanpaPicker === 0 && !!sprinter && !!tanggal;
 
@@ -703,7 +702,7 @@ export default function InputOrder() {
                       />
                       <div className="flex min-w-0 flex-col gap-1.5">
                         <span className="text-xs font-semibold text-redup sm:sr-only" aria-hidden="true">Picker</span>
-                        <PilihSatuPicker daftar={daftarPicker} nilai={b.picker} onUbah={(v) => ubahPicker(b.id, v)} label={`Picker untuk baris ${i + 1}`} salah={salahPicker} />
+                        <PilihSatuNama jenis="picker" daftar={daftarPicker} nilai={b.picker} onUbah={(v) => ubahPicker(b.id, v)} label={`Picker untuk baris ${i + 1}`} salah={salahPicker} />
                       </div>
                       {tombolHapus("hidden h-11 w-10 sm:grid")}
                     </div>
@@ -725,13 +724,10 @@ export default function InputOrder() {
               <span className="w-full text-xs font-medium text-redup sm:w-auto">Baris kosong baru muncul otomatis selama baris terakhir terisi.</span>
             </div>
           </div>
-          <label className="mt-3 flex flex-col gap-1.5 text-sm font-semibold text-redup">
-            Sprinter
-            <select className={kontrol} value={sprinter} onChange={(e) => setSprinter(e.target.value)}>
-              <option value="">Pilih sprinter</option>
-              {aktif.map((s) => <option key={s.nama} value={s.nama}>{s.nama}</option>)}
-            </select>
-          </label>
+          <div className="mt-3 flex flex-col gap-1.5 text-sm font-semibold text-redup">
+            <label htmlFor="isian-sprinter">Sprinter</label>
+            <PilihSatuNama id="isian-sprinter" jenis="sprinter" daftar={sprinterAktif} nilai={sprinter} onUbah={setSprinter} />
+          </div>
           <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-[10px] bg-neutral-50 px-3 py-2.5 text-sm">
             <span><b className="font-mono">{orders.length}</b> order</span>
             <span>Surat jalan: <b className="font-mono">{sjBerikut}</b></span>
