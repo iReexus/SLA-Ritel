@@ -539,6 +539,20 @@ fn jam_edit(keluar: &str, tiba_lama: &str, kembali_lama: &str, status_lama: &str
     Ok(JamSj { tiba, kembali, status: status.to_string(), berubah })
 }
 
+/// Jam keluar baru saat nopes ditambah lewat Edit: barang baru keluar bersama
+/// nopes tambahan, jadi jam keluar SJ ikut jam simpan. `None` = jam keluar tetap,
+/// yaitu bila tidak ada nopes baru, sprinter sudah sampai toko (nopes tambahan
+/// hanya koreksi), SJ bukan hari ini, atau jam toko yang diisi lebih awal dari
+/// jam simpan (jam keluar tidak boleh melewati jam sampai).
+fn keluar_tambahan(ada_tambahan: bool, sj_hari_ini: bool, keluar_lama: &str, tiba_lama: &str, tiba_baru: &str, sekarang: &str) -> Option<String> {
+    let boleh = ada_tambahan
+        && sj_hari_ini
+        && tiba_lama.trim().is_empty()
+        && (tiba_baru.is_empty() || tiba_baru >= sekarang)
+        && normal_jam(keluar_lama).is_none_or(|lama| lama.as_str() < sekarang);
+    boleh.then(|| sekarang.to_string())
+}
+
 /// Picker yang ditulis untuk order baru hasil edit. Order lama tidak disentuh.
 fn picker_tambahan(pilihan: Option<&str>, salinan: impl FnOnce() -> String) -> Result<String, String> {
     match pilihan {
@@ -603,6 +617,8 @@ pub async fn edit_order(State(g): St, headers: HeaderMap, Json(isi): Json<EditOr
         return Err(AppError::salah(format!("Nomor pesanan {o} sudah tercatat di data")));
     }
     let tanggal = baca_ymd(&s.tanggal).ok_or_else(|| AppError::internal(format!("tanggal {} tidak valid", s.sj)))?;
+    let keluar_baru = keluar_tambahan(!tambah.is_empty(), tanggal == hari_ini(), &s.keluar, &s.tiba, &jam.tiba, &jam_sekarang());
+    let keluar = keluar_baru.as_deref().unwrap_or(&s.keluar);
     let per_order: HashMap<String, &str> = isi.picker_order.iter().map(|(o, p)| (normal_order(o), p.as_str())).collect();
     let salinan = || s.orders.iter().filter_map(|o| peta.get(o)).map(|&n| sel(&tabel[n - 1], 11).trim()).find(|p| !p.is_empty()).unwrap_or("-").to_string();
     let picker: Vec<String> = tambah
@@ -620,7 +636,7 @@ pub async fn edit_order(State(g): St, headers: HeaderMap, Json(isi): Json<EditOr
         let n = tambah.len();
         let kolom = |isi: Value| vec![vec![isi]; n];
         tulis.push((rentang(TAB_SLA, &format!("A{mulai}:C{akhir}")), tambah.iter().map(|o| vec![json!(serial_tanggal(tanggal)), json!(nama_hari(tanggal)), nilai_order(o)]).collect()));
-        tulis.push((rentang(TAB_SLA, &format!("I{mulai}:J{akhir}")), vec![vec![json!(pecahan_hari(&s.keluar)), json!(sprinter)]; n]));
+        tulis.push((rentang(TAB_SLA, &format!("I{mulai}:J{akhir}")), vec![vec![json!(pecahan_hari(keluar)), json!(sprinter)]; n]));
         tulis.push((rentang(TAB_SLA, &format!("L{mulai}:L{akhir}")), picker.iter().map(|p| vec![json!(p)]).collect()));
         tulis.push((rentang(TAB_SLA, &format!("U{mulai}:U{akhir}")), kolom(json!(s.sj))));
         if !jam.tiba.is_empty() {
@@ -629,6 +645,10 @@ pub async fn edit_order(State(g): St, headers: HeaderMap, Json(isi): Json<EditOr
         if !jam.kembali.is_empty() {
             tulis.push((rentang(TAB_SLA, &format!("S{mulai}:S{akhir}")), kolom(json!(pecahan_hari(&jam.kembali)))));
         }
+    }
+    if keluar_baru.is_some() {
+        tulis.extend(kolom_order(&peta, &baru, 'I', pecahan_hari(keluar)));
+        tulis.push((rentang(TAB_SJ, &format!("C{}", s.baris)), vec![vec![json!(keluar)]]));
     }
     if ganti_sprinter {
         for o in &baru {
@@ -665,7 +685,10 @@ pub async fn edit_order(State(g): St, headers: HeaderMap, Json(isi): Json<EditOr
         g.sheets.struktur(struktur).await?;
     }
     g.buang_sla().await;
-    let detail = format!("tambah: {} · hapus: {}", if tambah.is_empty() { "-".into() } else { tambah.join(",") }, if hapus.is_empty() { "-".into() } else { hapus.join(",") });
+    let mut detail = format!("tambah: {} · hapus: {}", if tambah.is_empty() { "-".into() } else { tambah.join(",") }, if hapus.is_empty() { "-".into() } else { hapus.join(",") });
+    if keluar_baru.is_some() {
+        detail.push_str(&format!(" · keluar: {} -> {keluar}", if s.keluar.is_empty() { "-" } else { &s.keluar }));
+    }
     if !tambah.is_empty() || !hapus.is_empty() {
         g.catat("ADMIN", "EDIT_ORDER", &s.sj, &daftar, &detail).await;
     }
@@ -1000,6 +1023,22 @@ mod uji {
         assert_eq!((telat.tiba.as_str(), telat.status.as_str(), telat.berubah), ("14:00:00", SAMPAI_TOKO, true));
         let tetap = jam_edit("13:18:23", "bukan-jam", "", MENUNGGU, None, None).unwrap();
         assert_eq!((tetap.tiba.as_str(), tetap.berubah), ("bukan-jam", false));
+    }
+
+    #[test]
+    fn keluar_ikut_nopes_tambahan() {
+        let baru = |ada, hari_ini, tiba_lama, tiba_baru| keluar_tambahan(ada, hari_ini, "15:57:51", tiba_lama, tiba_baru, "16:00:28");
+        assert_eq!(baru(true, true, "", ""), Some("16:00:28".to_string()));
+        assert_eq!(baru(true, true, "", "16:05:00"), Some("16:00:28".to_string()));
+        // Hanya hapus nopes, ganti sprinter, atau ganti jam.
+        assert_eq!(baru(false, true, "", ""), None);
+        // Sudah sampai toko, atau jam toko yang diisi lebih awal dari jam simpan.
+        assert_eq!(baru(true, true, "15:59:00", "15:59:00"), None);
+        assert_eq!(baru(true, true, "", "15:59:00"), None);
+        // Surat jalan hari lain, atau jam keluar tersimpan sudah lebih akhir.
+        assert_eq!(baru(true, false, "", ""), None);
+        assert_eq!(keluar_tambahan(true, true, "16:10:00", "", "", "16:00:28"), None);
+        assert_eq!(keluar_tambahan(true, true, "", "", "", "16:00:28"), Some("16:00:28".to_string()));
     }
 
     #[test]

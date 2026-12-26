@@ -88,6 +88,11 @@ function EditOrder({ surat, daftarPicker, daftarSprinter, onTutup, onSelesai }: 
         </label>
       </div>
       <p className="mt-1.5 text-xs font-medium text-redup">Keluar {surat.keluar || "-"} · kosongkan jam yang tidak diubah.</p>
+      {tambahan.length > 0 && (
+        <p className="mt-1 text-xs font-medium text-redup">
+          {surat.tiba ? "Sudah sampai toko, jadi jam keluar tetap." : "Ada nopes baru: jam keluar semua order di surat jalan ini ikut jam simpan."}
+        </p>
+      )}
       {galat && <p role="alert" className="mt-2 text-sm font-medium text-bahaya-teks">{galat}</p>}
       <div className="mt-4 flex justify-end gap-2">
         <Tombol onClick={onTutup}>Batal</Tombol>
