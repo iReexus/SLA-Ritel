@@ -323,7 +323,7 @@ Pemasangan pertama ke akun Google dan Vercel baru dijelaskan di `README.md`.
 
 ### Perbedaan antara obrolan dan kode
 
-- **Panel Rincian Keterlambatan.** Di obrolan, pemilik meminta panel ini hilang bila tepat waktu 100%. Di kode sekarang panel selalu tampil, karena perubahan setelahnya mengembalikannya.
+- **Panel Rincian Keterlambatan.** Di obrolan, pemilik meminta panel ini hilang bila tepat waktu 100%. Di kode sekarang panel selalu tampil, karena perubahan setelahnya mengembalikannya. Pada 29 Desember 2026 pemilik memutuskan panel dibiarkan selalu tampil.
 - **Edit order.** Permintaan awal adalah jumlah order harus tetap. Permintaan itu lalu diubah, dan kode sekarang mengizinkan menambah dan menghapus order.
 - **Contoh `.env`.** `README.md` menyebut `.env.example`, tetapi berkas itu tidak ada di repo. Pemilik memilih tidak menambahkannya.
 
@@ -335,7 +335,6 @@ Fitur cek lokasi, antrean tombol di HP, notifikasi suara, dan beberapa picker pe
 
 - Perpindahan penuh dari Apps Script: belum pasti.
 - Cadangan data otomatis: belum ada.
-- Perilaku panel Rincian Keterlambatan: perlu diputuskan, lihat bagian 11.
 
 Tidak ditemukan kerusakan yang pasti saat menulis dokumen ini, tetapi pemeriksaannya hanya membaca kode dan mencoba akses API. Fitur tidak diuji satu per satu.
 
