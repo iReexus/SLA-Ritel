@@ -29,7 +29,7 @@ Istilah yang dipakai:
 2. Di **Input Order**, pilih tanggal, ketik atau tempel nomor pesanan, pilih picker untuk setiap order, lalu pilih sprinter. Nama konsumen diambil dari Ginee saat nomor diketik.
 3. Tekan **Simpan dan buat surat jalan**. Nomor SJ dan jam keluar dibuat otomatis. Order yang sudah pernah dicatat ditolak dan seluruh kiriman tidak disimpan. Batasnya 100 order per SJ.
 4. Cetak surat jalan 2 rangkap pada label 100 x 120 mm.
-5. Pantau panel "Menunggu pengambilan" untuk pesanan dengan metode "Ambil di toko" di Ginee. Panel menampilkan isi pesanan dan sisa waktu dari batas proses 13 menit. Setelah selesai dikemas, pesanan tampil sebagai "Siap diambil" sampai dikeluarkan di Ginee.
+5. Pantau panel "Menunggu pengambilan" untuk pesanan dengan metode "Ambil di toko" dan "Ambil Sendiri di Toko Offline Karawaci Tangerang" di Ginee. Panel menampilkan isi pesanan dan sisa waktu dari batas proses 13 menit. Setelah selesai dikemas, pesanan tampil sebagai "Siap diambil" sampai dikeluarkan di Ginee.
 6. Pantau panel "Menunggu sampai toko". Notifikasi dan suara bisa dinyalakan agar admin tahu saat sprinter tiba di toko atau kembali ke gudang.
 7. Bila ada yang salah, tekan **Edit** di riwayat untuk menambah atau menghapus order, mengganti sprinter, atau mengisi jam sampai.
 8. Lihat hasilnya di halaman laporan.
@@ -61,7 +61,7 @@ Tombol memeriksa lokasi HP. Bawaannya, HP harus berada dalam 100 meter dari toko
 | Kinerja Picker | `/picker` | Admin, viewer | Jumlah order, jumlah barang, dan lama proses per picker |
 | Kinerja Sprinter | `/kinerja-sprinter` | Admin, viewer | Jumlah order, lama antar, dan lama kembali per sprinter |
 | Laporan Harian | `/laporan` | Admin, viewer | Kartu laporan untuk periode pilihan, bisa diunduh sebagai PNG |
-| Input Order | `/input` | Admin | Membuat, mengedit, mencari, dan mencetak surat jalan, serta memantau pesanan Ambil di toko |
+| Input Order | `/input` | Admin | Membuat, mengedit, mencari, dan mencetak surat jalan, serta memantau pesanan yang diambil sendiri |
 | Pengaturan | `/pengaturan` | Admin | Mengganti PIN, mengisi token Ginee, mengelola sprinter dan picker |
 | Sprinter | `/sprinter` | Sprinter | Login, daftar tugas, tombol sampai, dan riwayat |
 

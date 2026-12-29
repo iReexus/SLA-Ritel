@@ -8,6 +8,7 @@ interface Pesanan {
   id: string;
   order: string;
   konsumen: string;
+  metode: string;
   masuk: number;
   selesai: number | null;
   item: (Omit<ItemSku, "qty"> & { qty: number })[];
@@ -59,10 +60,10 @@ export function MenungguPengambilan() {
   const kini = detik + (data?.selisih ?? 0);
 
   return (
-    <Panel className="flex min-h-0 flex-1 flex-col" judul="Menunggu pengambilan" keterangan={data ? `Ambil di toko: ${diproses} diproses, ${urut.length - diproses} siap diambil. Batas proses 13 menit.` : "Pesanan Ambil di toko dari Ginee"}>
+    <Panel className="flex min-h-0 flex-1 flex-col" judul="Menunggu pengambilan" keterangan={data ? `${diproses} diproses, ${urut.length - diproses} siap diambil. Batas proses 13 menit.` : "Pesanan yang diambil sendiri, dari Ginee"}>
       {galat && <p role="alert" className="mb-2 text-sm font-medium text-bahaya-teks">{galat}</p>}
       {!data && !galat && <p className="text-sm text-redup">Mengambil data dari Ginee...</p>}
-      {data && !urut.length && <p className="text-sm text-redup">Tidak ada pesanan Ambil di toko yang menunggu.</p>}
+      {data && !urut.length && <p className="text-sm text-redup">Tidak ada pesanan yang menunggu diambil.</p>}
       {urut.length > 0 && (
         <ul className="flex max-h-[480px] min-h-0 flex-1 flex-col gap-2 overflow-auto lg:max-h-none" data-lenis-prevent>
           {urut.map((p) => (
@@ -72,7 +73,7 @@ export function MenungguPengambilan() {
                 <span className="min-w-0 truncate">{p.konsumen || "-"}</span>
                 <span className="ml-auto"><Sisa pesanan={p} kini={kini} /></span>
               </div>
-              <p className="mt-0.5 text-xs text-redup">Masuk {jamMasuk.format(p.masuk * 1000)} · {p.selesai === null ? "Sedang diproses" : "Siap diambil"}</p>
+              <p className="mt-0.5 text-xs text-redup">Masuk {jamMasuk.format(p.masuk * 1000)} · {p.selesai === null ? "Sedang diproses" : "Siap diambil"} · {p.metode}</p>
               <ul className="mt-2 flex flex-col gap-1 border-t border-garis pt-2">
                 {p.item.map((i, n) => (
                   <li key={n} className="flex items-baseline gap-2 text-xs">
