@@ -59,10 +59,10 @@ export function MenungguPengambilan() {
   const kini = detik + (data?.selisih ?? 0);
 
   return (
-    <Panel className="flex min-h-0 flex-1 flex-col" judul="Menunggu pengambilan" keterangan={data ? `Ambil sendiri: ${diproses} diproses, ${urut.length - diproses} siap diambil. Batas proses 13 menit.` : "Pesanan ambil sendiri dari Ginee"}>
+    <Panel className="flex min-h-0 flex-1 flex-col" judul="Menunggu pengambilan" keterangan={data ? `Ambil di toko: ${diproses} diproses, ${urut.length - diproses} siap diambil. Batas proses 13 menit.` : "Pesanan Ambil di toko dari Ginee"}>
       {galat && <p role="alert" className="mb-2 text-sm font-medium text-bahaya-teks">{galat}</p>}
       {!data && !galat && <p className="text-sm text-redup">Mengambil data dari Ginee...</p>}
-      {data && !urut.length && <p className="text-sm text-redup">Tidak ada pesanan ambil sendiri yang menunggu.</p>}
+      {data && !urut.length && <p className="text-sm text-redup">Tidak ada pesanan Ambil di toko yang menunggu.</p>}
       {urut.length > 0 && (
         <ul className="flex max-h-[480px] min-h-0 flex-1 flex-col gap-2 overflow-auto lg:max-h-none" data-lenis-prevent>
           {urut.map((p) => (

@@ -29,7 +29,7 @@ use crate::{
 const BASE: &str = "https://bizapi.ginee.com";
 pub const KUNCI_TOKEN: &str = "ginee:token";
 const SEGEL_AAD: &[u8] = b"sla-ritel:ginee-token";
-const AMBIL_SENDIRI: &str = "Ambil Sendiri di Toko Offline Karawaci Tangerang";
+const AMBIL_DI_TOKO: &str = "Ambil di toko";
 const UMUR_PENGAMBILAN: Duration = Duration::from_secs(10);
 
 static HTTP: LazyLock<reqwest::Client> = LazyLock::new(|| reqwest::Client::builder().timeout(Duration::from_secs(20)).build().expect("klien http Ginee"));
@@ -177,7 +177,7 @@ async fn daftar_pengambilan(g: &Gudang) -> Hasil<Vec<Pengambilan>> {
     let papan = g.papan().await?;
     let token = token_dari(g, &papan.sistem).ok_or_else(|| AppError::salah("Token Ginee belum diisi di Pengaturan"))?;
     let badan = json!({
-        "warehouseIdList": [], "logisticNameList": [AMBIL_SENDIRI], "plateformTypeList": [], "shopIdList": [], "pickingUserIdList": [], "categoryIdList": [],
+        "warehouseIdList": [], "logisticNameList": [AMBIL_DI_TOKO], "plateformTypeList": [], "shopIdList": [], "pickingUserIdList": [], "categoryIdList": [],
         "screenTime": "order_time", "screenTimeValues": rentang_waktu(), "current": 1, "size": 200, "sort": "desc", "sortTime": "order_time",
         "outboundBillType": "1", "userTimeZone": "UTC0",
     });
