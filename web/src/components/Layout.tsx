@@ -155,9 +155,6 @@ export function Layout({ pengguna }: { pengguna: Pengguna }) {
               <button type="button" className="cursor-pointer text-sm font-semibold text-redup underline hover:text-teks" onClick={() => tutupKotak(k.id)}>Tutup</button>
             </div>
           ))}
-          {kotakNotif.length > 1 && (
-            <button type="button" className="self-end cursor-pointer rounded-[10px] border border-garis-tebal bg-white px-3 py-1.5 text-sm font-semibold shadow hover:bg-neutral-100" onClick={() => tutupKotak()}>Tutup semua</button>
-          )}
         </div>
       )}
     </div>

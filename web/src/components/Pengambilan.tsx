@@ -11,7 +11,6 @@ interface Pesanan {
   konsumen: string;
   metode: string;
   masuk: number;
-  selesai: number | null;
   item: (Omit<ItemSku, "qty"> & { qty: number })[];
 }
 
@@ -30,20 +29,19 @@ function durasi(detik: number): string {
 }
 
 function Sisa({ pesanan, kini }: { pesanan: Pesanan; kini: number }) {
-  const sisa = pesanan.masuk + BATAS_DETIK - (pesanan.selesai ?? kini);
+  const sisa = pesanan.masuk + BATAS_DETIK - kini;
   const lewat = sisa < 0;
-  const warna = lewat ? "bg-bahaya-muda text-bahaya-teks" : pesanan.selesai === null && sisa <= HAMPIR_DETIK ? "bg-waspada-muda text-waspada" : "bg-ok-muda text-ok-teks";
-  const teks = pesanan.selesai !== null ? `Diproses ${durasi(pesanan.selesai - pesanan.masuk)}` : lewat ? `Lewat ${durasi(-sisa)}` : `Sisa ${durasi(sisa)}`;
+  const warna = lewat ? "bg-bahaya-muda text-bahaya-teks" : sisa <= HAMPIR_DETIK ? "bg-waspada-muda text-waspada" : "bg-ok-muda text-ok-teks";
+  const teks = lewat ? `Lewat ${durasi(-sisa)}` : `Sisa ${durasi(sisa)}`;
   return <span className={`whitespace-nowrap rounded-full px-2.5 py-0.5 font-mono text-sm font-bold ${warna}`}>{teks}</span>;
 }
 
 function Kategori({ judul, pesanan, kini }: { judul: string; pesanan: Pesanan[]; kini: number }) {
-  const diproses = pesanan.filter((p) => p.selesai === null).length;
   return (
     <section>
       <h3 className="mb-2 flex flex-wrap items-baseline gap-x-2 text-sm font-semibold">
         {judul}
-        <span className="font-normal text-redup">{diproses} diproses, {pesanan.length - diproses} siap diambil</span>
+        <span className="font-normal text-redup">{pesanan.length} pesanan</span>
       </h3>
       {pesanan.length === 0 ? (
         <p className="text-sm text-redup">Tidak ada pesanan yang menunggu.</p>
@@ -56,7 +54,7 @@ function Kategori({ judul, pesanan, kini }: { judul: string; pesanan: Pesanan[];
                 <span className="min-w-0 truncate">{p.konsumen || "-"}</span>
                 <span className="ml-auto"><Sisa pesanan={p} kini={kini} /></span>
               </div>
-              <p className="mt-0.5 text-xs text-redup">Masuk {jamMasuk.format(p.masuk * 1000)} · {p.selesai === null ? "Sedang diproses" : "Siap diambil"}</p>
+              <p className="mt-0.5 text-xs text-redup">Masuk {jamMasuk.format(p.masuk * 1000)}</p>
               <ul className="mt-2 flex flex-col gap-1 border-t border-garis pt-2">
                 {p.item.map((i, n) => (
                   <li key={n} className="flex items-baseline gap-2 text-xs">
@@ -96,7 +94,7 @@ export function MenungguPengambilan() {
     return () => clearInterval(t);
   }, []);
 
-  const urut = useMemo(() => [...(data?.pesanan ?? [])].sort((a, b) => Number(a.selesai !== null) - Number(b.selesai !== null) || a.masuk - b.masuk), [data]);
+  const urut = useMemo(() => [...(data?.pesanan ?? [])].sort((a, b) => a.masuk - b.masuk), [data]);
   const kini = detik + (data?.selisih ?? 0);
 
   return (

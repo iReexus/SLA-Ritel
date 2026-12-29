@@ -49,7 +49,6 @@ pub struct Pengambilan {
     konsumen: String,
     metode: String,
     masuk: f64,
-    selesai: Option<f64>,
     item: Vec<Item>,
 }
 
@@ -154,7 +153,7 @@ fn item_dari(r: &Value) -> Vec<Item> {
 fn susun_pengambilan(rekaman: &[Value]) -> Vec<Pengambilan> {
     rekaman
         .iter()
-        .filter(|r| r["outboundBillStatus"] != "completed_ship" && r["outboundBillStatus"] != "cancel_ship")
+        .filter(|r| !["wait_ship", "completed_ship", "cancel_ship"].iter().any(|s| r["outboundBillStatus"] == *s))
         .filter_map(|r| {
             Some(Pengambilan {
                 id: teks(&r["outboundBillNo"]),
@@ -162,7 +161,6 @@ fn susun_pengambilan(rekaman: &[Value]) -> Vec<Pengambilan> {
                 konsumen: teks(&r["recipient"]),
                 metode: teks(&r["logisticName"]),
                 masuk: angka(&r["createTime"])?,
-                selesai: angka(&r["packageTime"]),
                 item: item_dari(r),
             })
         })
@@ -343,19 +341,19 @@ mod uji {
     }
 
     #[test]
-    fn pengambilan_hanya_yang_belum_keluar() {
-        let rekaman = |no: &str, status: &str, kemas: Value| {
-            json!({ "outboundBillNo": no, "channelOrderNo": "810406", "recipient": "Budi", "outboundBillStatus": status, "createTime": 1000.0, "packageTime": kemas,
+    fn pengambilan_hanya_yang_belum_menunggu_outbound() {
+        let rekaman = |no: &str, status: &str| {
+            json!({ "outboundBillNo": no, "channelOrderNo": "810406", "recipient": "Budi", "outboundBillStatus": status, "createTime": 1000.0,
                 "detailList": [{ "itemSku": "A1", "itemName": "Busi", "requestNum": 2.0, "inventoryDTOList": [{ "shelfName": "R1" }] }] })
         };
         let hasil = susun_pengambilan(&[
-            rekaman("OB1", "picking", Value::Null),
-            rekaman("OB2", "wait_ship", json!(1300.0)),
-            rekaman("OB3", "completed_ship", json!(1200.0)),
-            rekaman("OB4", "cancel_ship", Value::Null),
+            rekaman("OB1", "picking"),
+            rekaman("OB2", "wait_ship"),
+            rekaman("OB3", "completed_ship"),
+            rekaman("OB4", "cancel_ship"),
         ]);
-        let ringkas: Vec<_> = hasil.iter().map(|p| (p.id.as_str(), p.selesai)).collect();
-        assert_eq!(ringkas, [("OB1", None), ("OB2", Some(1300.0))]);
+        let ringkas: Vec<_> = hasil.iter().map(|p| p.id.as_str()).collect();
+        assert_eq!(ringkas, ["OB1"]);
         assert_eq!((hasil[0].item[0].sku.as_str(), hasil[0].item[0].qty, hasil[0].item[0].rak.as_str()), ("A1", 2.0, "R1"));
     }
 

@@ -84,9 +84,19 @@ export function tutupKotak(id?: number) {
   pendengarKotak.forEach((f) => f());
 }
 
+const LAMA_KOTAK = 10000;
+
+function jadwalTutup(id: number) {
+  setTimeout(() => {
+    if (document.hidden) document.addEventListener("visibilitychange", () => jadwalTutup(id), { once: true });
+    else tutupKotak(id);
+  }, LAMA_KOTAK);
+}
+
 function tambahKotak(judul: string, isi: string, jenis: Jenis) {
   kotak = [{ id: ++idKejadian, judul, isi, jenis }, ...kotak].slice(0, 6);
   pendengarKotak.forEach((f) => f());
+  jadwalTutup(idKejadian);
   kedipJudul(judul);
 }
 
