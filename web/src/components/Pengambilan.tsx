@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "../lib/api";
-import { amatiPengambilan } from "../lib/notif";
+import { amatiPengambilan, pesananOffline } from "../lib/notif";
 import { useSegarOtomatis } from "../lib/segar";
 import type { ItemSku } from "../lib/tipe";
 import { Panel } from "./Bagian";
@@ -18,8 +18,6 @@ const BATAS_DETIK = 13 * 60;
 const HAMPIR_DETIK = 5 * 60;
 const JEDA = 15000;
 
-const offline = (p: Pesanan) => /offline/i.test(p.metode);
-
 const jamMasuk = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" });
 
 function durasi(detik: number): string {
@@ -29,6 +27,7 @@ function durasi(detik: number): string {
 }
 
 function Sisa({ pesanan, kini }: { pesanan: Pesanan; kini: number }) {
+  if (pesananOffline(pesanan)) return <span className="whitespace-nowrap rounded-full bg-neutral-100 px-2.5 py-0.5 font-mono text-sm font-bold text-redup">Sudah {durasi(Math.max(0, kini - pesanan.masuk))}</span>;
   const sisa = pesanan.masuk + BATAS_DETIK - kini;
   const lewat = sisa < 0;
   const warna = lewat ? "bg-bahaya-muda text-bahaya-teks" : sisa <= HAMPIR_DETIK ? "bg-waspada-muda text-waspada" : "bg-ok-muda text-ok-teks";
@@ -98,13 +97,13 @@ export function MenungguPengambilan() {
   const kini = detik + (data?.selisih ?? 0);
 
   return (
-    <Panel judul="Menunggu pengambilan" keterangan="Pesanan dari Ginee. Batas proses 13 menit sejak pesanan masuk.">
+    <Panel judul="Menunggu pengambilan" keterangan="Pesanan dari Ginee. Ambil sendiri dibatasi 13 menit sejak pesanan masuk, Offline tanpa batas waktu.">
       {galat && <p role="alert" className="mb-2 text-sm font-medium text-bahaya-teks">{galat}</p>}
       {!data && !galat && <p className="text-sm text-redup">Mengambil data dari Ginee...</p>}
       {data && (
         <div className="grid grid-cols-1 gap-x-4 gap-y-5 lg:grid-cols-2">
-          <Kategori judul="Ambil sendiri" pesanan={urut.filter((p) => !offline(p))} kini={kini} />
-          <Kategori judul="Offline" pesanan={urut.filter(offline)} kini={kini} />
+          <Kategori judul="Ambil sendiri" pesanan={urut.filter((p) => !pesananOffline(p))} kini={kini} />
+          <Kategori judul="Offline" pesanan={urut.filter(pesananOffline)} kini={kini} />
         </div>
       )}
     </Panel>

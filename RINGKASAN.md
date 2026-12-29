@@ -29,7 +29,7 @@ Istilah yang dipakai:
 2. Di **Input Order**, pilih tanggal, ketik atau tempel nomor pesanan, pilih picker untuk setiap order, lalu pilih sprinter. Nama konsumen diambil dari Ginee saat nomor diketik.
 3. Tekan **Simpan dan buat surat jalan**. Nomor SJ dan jam keluar dibuat otomatis. Order yang sudah pernah dicatat ditolak dan seluruh kiriman tidak disimpan. Batasnya 100 order per SJ.
 4. Cetak surat jalan 2 rangkap pada label 100 x 120 mm. Satu QR di kanan atas memuat semua nomor pesanan di SJ itu, dipisah koma. Satu lembar memuat paling banyak 6 order; sisanya ke halaman berikutnya dengan QR yang sama.
-5. Pantau panel "Menunggu pengambilan" yang dibagi dua kategori: "Ambil sendiri" (metode Ginee "Ambil di toko") dan "Offline" (metode "Ambil Sendiri di Toko Offline Karawaci Tangerang"). Panel menampilkan isi pesanan dan sisa waktu dari batas proses 13 menit. Pesanan hilang dari panel begitu statusnya Menunggu Outbound di Ginee, yaitu setelah selesai dikemas.
+5. Pantau panel "Menunggu pengambilan" yang dibagi dua kategori: "Ambil sendiri" (metode Ginee "Ambil di toko") dan "Offline" (metode "Ambil Sendiri di Toko Offline Karawaci Tangerang"). Panel menampilkan isi pesanan dan sisa waktu dari batas proses 13 menit. Kategori Offline tidak punya batas waktu, jadi hanya menampilkan lama pesanan sejak masuk, dan suara masuknya berbeda. Pesanan hilang dari panel begitu statusnya Menunggu Outbound di Ginee, yaitu setelah selesai dikemas.
 6. Pantau panel "Menunggu sampai toko". Notifikasi dan suara bisa dinyalakan agar admin tahu saat sprinter tiba di toko atau kembali ke gudang.
 7. Bila ada yang salah, tekan **Edit** di riwayat untuk menambah atau menghapus order, mengganti sprinter, atau mengisi jam sampai.
 8. Lihat hasilnya di halaman laporan.

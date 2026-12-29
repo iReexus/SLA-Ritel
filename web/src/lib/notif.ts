@@ -404,6 +404,16 @@ export function amatiRingkas(d: Ringkas) {
   }
 }
 
+export const pesananOffline = (p: { metode: string }) => /offline/i.test(p.metode);
+
+function kabariPesanan(pesanan: PesananMasuk[], ucapan: string, suara: string) {
+  if (!pesanan.length) return;
+  const satu = pesanan.length === 1 ? pesanan[0] : null;
+  const judul = satu ? `Pesanan masuk: ${satu.order}` : `${pesanan.length} pesanan masuk`;
+  const isi = satu ? `${satu.konsumen || "-"} · ${satu.metode}` : pesanan.map((p) => p.order).join(", ");
+  tampilkan(judul, isi, `sla-ritel-pesanan-${pesanan[0].id}`, "pesanan", ucapan, [suara]);
+}
+
 const pesananTercatat = new Set<string>();
 let pesananSiap = false;
 let pesananDiumpan = 0;
@@ -416,10 +426,8 @@ export function amatiPengambilan(pesanan: PesananMasuk[]) {
   pesananSiap = true;
   if (pertama || !aktif) return;
   const bunyi = baru.filter((p) => klaim(p.id, "pesanan"));
-  if (!bunyi.length) return;
-  const judul = bunyi.length === 1 ? `Pesanan masuk: ${bunyi[0].order}` : `${bunyi.length} pesanan masuk`;
-  const isi = bunyi.length === 1 ? `${bunyi[0].konsumen || "-"} · ${bunyi[0].metode}` : bunyi.map((p) => p.order).join(", ");
-  tampilkan(judul, isi, `sla-ritel-pesanan-${bunyi[0].id}`, "pesanan", "Ada pesanan masuk", ["pesanan-masuk"]);
+  kabariPesanan(bunyi.filter((p) => !pesananOffline(p)), "Ada pesanan masuk", "pesanan-masuk");
+  kabariPesanan(bunyi.filter(pesananOffline), "Ada pesanan offline masuk", "pesanan-offline");
 }
 
 /**
