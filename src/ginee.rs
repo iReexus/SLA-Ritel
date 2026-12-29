@@ -1,4 +1,8 @@
-use std::{collections::HashMap, sync::LazyLock, time::Duration};
+use std::{
+    collections::HashMap,
+    sync::LazyLock,
+    time::{Duration, Instant},
+};
 
 use aes_gcm::{
     Aes256Gcm, KeyInit, Nonce,
@@ -10,7 +14,7 @@ use base64::{
     engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
 };
 use chrono::{DateTime, Utc};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tokio::task::JoinSet;
@@ -25,14 +29,27 @@ use crate::{
 const BASE: &str = "https://bizapi.ginee.com";
 pub const KUNCI_TOKEN: &str = "ginee:token";
 const SEGEL_AAD: &[u8] = b"sla-ritel:ginee-token";
+const AMBIL_SENDIRI: &str = "Ambil Sendiri di Toko Offline Karawaci Tangerang";
+const UMUR_PENGAMBILAN: Duration = Duration::from_secs(10);
 
 static HTTP: LazyLock<reqwest::Client> = LazyLock::new(|| reqwest::Client::builder().timeout(Duration::from_secs(20)).build().expect("klien http Ginee"));
 
+#[derive(Clone, Serialize)]
 pub struct Item {
     pub sku: String,
     pub nama: String,
     pub qty: f64,
     pub rak: String,
+}
+
+#[derive(Clone, Serialize)]
+pub struct Pengambilan {
+    id: String,
+    order: String,
+    konsumen: String,
+    masuk: f64,
+    selesai: Option<f64>,
+    item: Vec<Item>,
 }
 
 pub struct InfoGinee {
@@ -118,6 +135,65 @@ fn teks(v: &Value) -> String {
     v.as_str().unwrap_or("").trim().to_string()
 }
 
+fn item_dari(r: &Value) -> Vec<Item> {
+    r["detailList"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|d| Item {
+            sku: teks(&d["itemSku"]),
+            nama: teks(&d["itemName"]),
+            qty: angka(&d["requestNum"]).unwrap_or(0.0),
+            rak: d["inventoryDTOList"].as_array().map(|a| a.iter().map(|i| teks(&i["shelfName"])).filter(|s| !s.is_empty()).collect::<Vec<_>>().join(", ")).unwrap_or_default(),
+        })
+        .filter(|i| !i.sku.is_empty())
+        .collect()
+}
+
+fn susun_pengambilan(rekaman: &[Value]) -> Vec<Pengambilan> {
+    rekaman
+        .iter()
+        .filter(|r| r["outboundBillStatus"] != "completed_ship" && r["outboundBillStatus"] != "cancel_ship")
+        .filter_map(|r| {
+            Some(Pengambilan {
+                id: teks(&r["outboundBillNo"]),
+                order: normal_order(&teks(&r["channelOrderNo"])),
+                konsumen: teks(&r["recipient"]),
+                masuk: angka(&r["createTime"])?,
+                selesai: angka(&r["packageTime"]),
+                item: item_dari(r),
+            })
+        })
+        .collect()
+}
+
+async fn daftar_pengambilan(g: &Gudang) -> Hasil<Vec<Pengambilan>> {
+    let mut simpan = g.pengambilan.lock().await;
+    if let Some((waktu, daftar)) = simpan.as_ref()
+        && waktu.elapsed() < UMUR_PENGAMBILAN
+    {
+        return Ok(daftar.clone());
+    }
+    let papan = g.papan().await?;
+    let token = token_dari(g, &papan.sistem).ok_or_else(|| AppError::salah("Token Ginee belum diisi di Pengaturan"))?;
+    let badan = json!({
+        "warehouseIdList": [], "logisticNameList": [AMBIL_SENDIRI], "plateformTypeList": [], "shopIdList": [], "pickingUserIdList": [], "categoryIdList": [],
+        "screenTime": "order_time", "screenTimeValues": rentang_waktu(), "current": 1, "size": 200, "sort": "desc", "sortTime": "order_time",
+        "outboundBillType": "1", "userTimeZone": "UTC0",
+    });
+    let data = minta(&token, "/ginee-wms/outOutboundBill/list", badan).await.map_err(AppError::internal)?;
+    let rekaman = data["records"].as_array().or_else(|| data["content"].as_array()).ok_or_else(|| AppError::internal("Daftar order Ginee tidak terbaca"))?;
+    let daftar = susun_pengambilan(rekaman);
+    *simpan = Some((Instant::now(), daftar.clone()));
+    Ok(daftar)
+}
+
+pub async fn pengambilan(State(g): St, headers: HeaderMap) -> Hasil<Json<Value>> {
+    wajib_admin(&g, &headers)?;
+    let daftar = daftar_pengambilan(&g).await?;
+    ok(json!({ "pesanan": daftar, "sekarang": epoch() }))
+}
+
 async fn riwayat(token: String, wms: String) -> (String, Vec<Value>) {
     let data = minta(&token, "/ginee-wms/orderBill/queryOrderOperateLog", json!({ "wmsOrderNo": wms, "current": 1, "size": 50 })).await;
     (wms, data.ok().and_then(|d| d["records"].as_array().cloned()).unwrap_or_default())
@@ -185,17 +261,7 @@ pub async fn cari(token: &str, orders: &[String]) -> Result<HashMap<String, Info
             let cari_log = |awalan: &str| riwayat.iter().filter(|h| teks(&h["operationLog"]).starts_with(awalan)).min_by(|a, b| angka(&a["operatingTime"]).partial_cmp(&angka(&b["operatingTime"])).unwrap_or(std::cmp::Ordering::Equal));
             let masuk = cari_log("Buat Pesanan").and_then(|h| angka(&h["operatingTime"])).or_else(|| angka(&r["createTime"]));
             let selesai = riwayat.iter().find(|h| teks(&h["operationLog"]).contains("Pengepakan selesai")).and_then(|h| angka(&h["operatingTime"])).or_else(|| angka(&r["packageTime"]));
-            let item = daftar
-                .iter()
-                .flat_map(|r| r["detailList"].as_array().cloned().unwrap_or_default())
-                .map(|d| Item {
-                    sku: teks(&d["itemSku"]),
-                    nama: teks(&d["itemName"]),
-                    qty: angka(&d["requestNum"]).unwrap_or(0.0),
-                    rak: d["inventoryDTOList"].as_array().map(|a| a.iter().map(|i| teks(&i["shelfName"])).filter(|s| !s.is_empty()).collect::<Vec<_>>().join(", ")).unwrap_or_default(),
-                })
-                .filter(|i| !i.sku.is_empty())
-                .collect();
+            let item = daftar.iter().flat_map(item_dari).collect();
             let info = InfoGinee {
                 konsumen: teks(&r["recipient"]),
                 masuk: masuk.map(pecahan_wib),
@@ -272,6 +338,23 @@ mod uji {
         assert_eq!(buka(rahasia, &s).as_deref(), Some("abc.def.ghi"));
         assert_eq!(buka(b"rahasia-lain-yang-juga-cukup-panjang-0000", &s), None);
         assert_ne!(segel(rahasia, "abc.def.ghi"), s);
+    }
+
+    #[test]
+    fn pengambilan_hanya_yang_belum_keluar() {
+        let rekaman = |no: &str, status: &str, kemas: Value| {
+            json!({ "outboundBillNo": no, "channelOrderNo": "810406", "recipient": "Budi", "outboundBillStatus": status, "createTime": 1000.0, "packageTime": kemas,
+                "detailList": [{ "itemSku": "A1", "itemName": "Busi", "requestNum": 2.0, "inventoryDTOList": [{ "shelfName": "R1" }] }] })
+        };
+        let hasil = susun_pengambilan(&[
+            rekaman("OB1", "picking", Value::Null),
+            rekaman("OB2", "wait_ship", json!(1300.0)),
+            rekaman("OB3", "completed_ship", json!(1200.0)),
+            rekaman("OB4", "cancel_ship", Value::Null),
+        ]);
+        let ringkas: Vec<_> = hasil.iter().map(|p| (p.id.as_str(), p.selesai)).collect();
+        assert_eq!(ringkas, [("OB1", None), ("OB2", Some(1300.0))]);
+        assert_eq!((hasil[0].item[0].sku.as_str(), hasil[0].item[0].qty, hasil[0].item[0].rak.as_str()), ("A1", 2.0, "R1"));
     }
 
     #[test]

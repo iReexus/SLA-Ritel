@@ -14,6 +14,7 @@ use tokio::sync::Mutex;
 use crate::{
     config::Config,
     error::{AppError, Hasil},
+    ginee::Pengambilan,
     sheets::{InfoTab, Sheets, rentang},
     waktu::{epoch, stempel},
 };
@@ -51,6 +52,7 @@ pub struct Gudang {
     pub cfg: Config,
     pub sheets: Sheets,
     pub kunci_tulis: Mutex<()>,
+    pub pengambilan: Mutex<Option<(Instant, Vec<Pengambilan>)>>,
     sla: Simpanan,
     sku: Simpanan,
     /// (waktu baca, generasi saat baca dimulai, papan).
@@ -117,6 +119,7 @@ impl Gudang {
             cfg,
             sheets,
             kunci_tulis: Mutex::new(()),
+            pengambilan: Mutex::new(None),
             sla: Mutex::new(None),
             sku: Mutex::new(None),
             papan: Mutex::new(None),

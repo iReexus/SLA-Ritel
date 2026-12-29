@@ -1,0 +1,91 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { api } from "../lib/api";
+import { useSegarOtomatis } from "../lib/segar";
+import type { ItemSku } from "../lib/tipe";
+import { Panel } from "./Bagian";
+
+interface Pesanan {
+  id: string;
+  order: string;
+  konsumen: string;
+  masuk: number;
+  selesai: number | null;
+  item: (Omit<ItemSku, "qty"> & { qty: number })[];
+}
+
+const BATAS_DETIK = 13 * 60;
+const HAMPIR_DETIK = 5 * 60;
+const JEDA = 15000;
+
+const jamMasuk = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" });
+
+function durasi(detik: number): string {
+  const menit = Math.floor(detik / 60);
+  if (menit >= 60) return `${Math.floor(menit / 60)} jam ${menit % 60} mnt`;
+  return `${String(menit).padStart(2, "0")}:${String(Math.floor(detik % 60)).padStart(2, "0")}`;
+}
+
+function Sisa({ pesanan, kini }: { pesanan: Pesanan; kini: number }) {
+  const sisa = pesanan.masuk + BATAS_DETIK - (pesanan.selesai ?? kini);
+  const lewat = sisa < 0;
+  const warna = lewat ? "bg-bahaya-muda text-bahaya-teks" : pesanan.selesai === null && sisa <= HAMPIR_DETIK ? "bg-waspada-muda text-waspada" : "bg-ok-muda text-ok-teks";
+  const teks = pesanan.selesai !== null ? `Diproses ${durasi(pesanan.selesai - pesanan.masuk)}` : lewat ? `Lewat ${durasi(-sisa)}` : `Sisa ${durasi(sisa)}`;
+  return <span className={`whitespace-nowrap rounded-full px-2.5 py-0.5 font-mono text-sm font-bold ${warna}`}>{teks}</span>;
+}
+
+export function MenungguPengambilan() {
+  const [data, setData] = useState<{ pesanan: Pesanan[]; selisih: number } | null>(null);
+  const [galat, setGalat] = useState("");
+  const [detik, setDetik] = useState(() => Date.now() / 1000);
+
+  const muat = useCallback(async () => {
+    try {
+      const d = await api.ambil<{ pesanan: Pesanan[]; sekarang: number }>("/api/admin/pengambilan");
+      setData({ pesanan: d.pesanan, selisih: d.sekarang - Date.now() / 1000 });
+      setGalat("");
+    } catch (e) {
+      setGalat(e instanceof Error ? e.message : "Gagal memuat");
+    }
+  }, []);
+  useSegarOtomatis(muat, true, JEDA);
+
+  useEffect(() => {
+    const t = setInterval(() => setDetik(Date.now() / 1000), 1000);
+    return () => clearInterval(t);
+  }, []);
+
+  const urut = useMemo(() => [...(data?.pesanan ?? [])].sort((a, b) => Number(a.selesai !== null) - Number(b.selesai !== null) || a.masuk - b.masuk), [data]);
+  const diproses = urut.filter((p) => p.selesai === null).length;
+  const kini = detik + (data?.selisih ?? 0);
+
+  return (
+    <Panel className="flex min-h-0 flex-1 flex-col" judul="Menunggu pengambilan" keterangan={data ? `Ambil sendiri: ${diproses} diproses, ${urut.length - diproses} siap diambil. Batas proses 13 menit.` : "Pesanan ambil sendiri dari Ginee"}>
+      {galat && <p role="alert" className="mb-2 text-sm font-medium text-bahaya-teks">{galat}</p>}
+      {!data && !galat && <p className="text-sm text-redup">Mengambil data dari Ginee...</p>}
+      {data && !urut.length && <p className="text-sm text-redup">Tidak ada pesanan ambil sendiri yang menunggu.</p>}
+      {urut.length > 0 && (
+        <ul className="flex max-h-[480px] min-h-0 flex-1 flex-col gap-2 overflow-auto lg:max-h-none" data-lenis-prevent>
+          {urut.map((p) => (
+            <li key={p.id} className="rounded-[10px] border border-garis px-3 py-2.5 text-sm">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <b className="font-mono">{p.order}</b>
+                <span className="min-w-0 truncate">{p.konsumen || "-"}</span>
+                <span className="ml-auto"><Sisa pesanan={p} kini={kini} /></span>
+              </div>
+              <p className="mt-0.5 text-xs text-redup">Masuk {jamMasuk.format(p.masuk * 1000)} · {p.selesai === null ? "Sedang diproses" : "Siap diambil"}</p>
+              <ul className="mt-2 flex flex-col gap-1 border-t border-garis pt-2">
+                {p.item.map((i, n) => (
+                  <li key={n} className="flex items-baseline gap-2 text-xs">
+                    <b className="w-8 flex-none font-mono">{i.qty}x</b>
+                    <span className="min-w-0 flex-1 break-words">{i.nama} <span className="font-mono text-redup">{i.sku}</span></span>
+                    <span className="flex-none font-mono font-semibold">{i.rak || "-"}</span>
+                  </li>
+                ))}
+              </ul>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Panel>
+  );
+}
