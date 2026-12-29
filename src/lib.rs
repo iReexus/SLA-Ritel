@@ -14,7 +14,6 @@ use std::sync::Arc;
 
 use axum::{
     Router,
-    extract::DefaultBodyLimit,
     http::{HeaderValue, header},
     routing::{get, post},
 };
@@ -32,7 +31,6 @@ pub fn router() -> Result<Router, String> {
         .route("/api/sla/bulan", get(dasbor::daftar_bulan))
         .route("/api/sla", get(dasbor::data_bulan))
         .route("/api/sku/{no}", get(dasbor::sku_order))
-        .route("/api/wms", post(dasbor::unggah_wms).layer(DefaultBodyLimit::max(4 * 1024 * 1024)))
         .route("/api/admin/ginee", get(ginee::status).post(ginee::simpan))
         .route("/api/admin/picker", get(order::daftar_picker).post(order::ubah_picker))
         .route("/api/admin/ringkas", get(order::ringkas))

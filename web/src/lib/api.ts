@@ -31,7 +31,6 @@ export const api = {
   ambil: <T>(url: string) => kirim<T>(url),
   kirimJson: <T>(url: string, badan: unknown) =>
     kirim<T>(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(badan) }),
-  unggah: <T>(url: string, form: FormData) => kirim<T>(url, { method: "POST", body: form }),
   /**
    * POST JSON yang tetap jalan walau layar HP dikunci / tab disembunyikan (keepalive),
    * dan menyerah setelah `batasMs` supaya tidak menggantung saat sinyal hilang.

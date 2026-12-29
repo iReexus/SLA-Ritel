@@ -32,9 +32,7 @@ const tombolAtas = "inline-flex min-h-10 cursor-pointer items-center gap-2 round
 
 export function Layout({ pengguna }: { pengguna: Pengguna }) {
   const progres = useRef<HTMLDivElement>(null);
-  const berkas = useRef<HTMLInputElement>(null);
   const [info, setInfo] = useState<{ jenis: "ok" | "err"; teks: ReactNode } | null>(null);
-  const [unggah, setUnggah] = useState(false);
   const menu = useRef<HTMLElement>(null);
   const { pathname } = useLocation();
   useGulirHalus(progres);
@@ -75,22 +73,6 @@ export function Layout({ pengguna }: { pengguna: Pengguna }) {
     menu.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "nearest", inline: "center" });
   }, [pathname]);
 
-  const kirimWms = async (file: File) => {
-    setUnggah(true);
-    setInfo(null);
-    try {
-      const form = new FormData();
-      form.append("file", file);
-      const h = await api.unggah<{ ditambahkan: number; dobel: number; baris: number }>("/api/wms", form);
-      setInfo({ jenis: "ok", teks: `Upload WMS selesai: ${h.ditambahkan} order baru ditambahkan, ${h.dobel} order sudah ada (${h.baris} baris dibaca).` });
-    } catch (e) {
-      setInfo({ jenis: "err", teks: e instanceof Error ? e.message : "Upload gagal" });
-    } finally {
-      setUnggah(false);
-      if (berkas.current) berkas.current.value = "";
-    }
-  };
-
   const keluar = async () => {
     await api.kirimJson("/api/keluar", {}).catch(() => null);
     location.href = "/";
@@ -107,15 +89,6 @@ export function Layout({ pengguna }: { pengguna: Pengguna }) {
             <p className="text-xs text-redup">Honda Cengkareng</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {pengguna.peran === "admin" && (
-              <>
-                <input ref={berkas} type="file" accept=".xlsx,.xls" className="hidden" onChange={(e) => e.target.files?.[0] && kirimWms(e.target.files[0])} />
-                <button type="button" className={tombolAtas} disabled={unggah} aria-label="Upload Excel WMS" onClick={() => berkas.current?.click()}>
-                  <Ikon d="M12 16V4m0 0-4 4m4-4 4 4M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" />
-                  <span className="hidden sm:inline">{unggah ? "Mengunggah..." : "Upload Excel WMS"}</span>
-                </button>
-              </>
-            )}
             {admin && (
               <>
                 <button type="button" className={`${tombolAtas} ${notifAktif ? "border-merek bg-merek-muda text-merek-teks hover:bg-merek-muda" : ""}`} aria-pressed={notifAktif} aria-label={notifAktif ? "Matikan notifikasi sampai toko dan gudang" : "Nyalakan notifikasi sampai toko dan gudang"} title={hanyaHalaman ? "Notifikasi Windows belum diizinkan; notifikasi tampil di halaman ini saja" : "Notifikasi bersuara saat surat jalan sampai toko atau sampai gudang"} onClick={ubahNotif}>

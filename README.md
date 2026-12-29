@@ -6,7 +6,7 @@ Database tetap Google Sheet, diakses lewat service account Google Cloud.
 ## Struktur
 
 - `api/app.rs` entry Vercel Function, semua route `/api/*`
-- `src/` logika backend (auth, Sheets API, order, dashboard, upload WMS)
+- `src/` logika backend (auth, Sheets API, order, dashboard)
 - `web/` frontend, hasil build ke `web/dist`
 - `vercel.json` build, rewrite, security header
 
@@ -100,4 +100,3 @@ vercel --prod
 - Nomor SJ dijaga mutex per instance. Dua admin submit di detik yang sama dari instance berbeda bisa dapat nomor sama; cek riwayat bila terjadi.
 - Ganti PIN admin tidak mengeluarkan sesi yang sudah login (sesi habis sendiri dalam 12 jam). Untuk paksa logout semua, ganti `SESSION_SECRET`.
 - Login dasbor dikunci 10 menit setelah 10 kali salah; sprinter 15 menit setelah 5 kali salah.
-- Upload Excel WMS maksimal 4 MB (batas body Vercel 4,5 MB).

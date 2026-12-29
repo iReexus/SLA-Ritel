@@ -313,7 +313,7 @@ export default function Pengaturan() {
       {dialog}
       <TokenGinee />
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <FormPin judul="PIN admin" keterangan="Dipakai untuk Input Order, Upload WMS, dan Pengaturan." url="/api/admin/pin" pakaiLama />
+        <FormPin judul="PIN admin" keterangan="Dipakai untuk Input Order dan Pengaturan." url="/api/admin/pin" pakaiLama />
         <FormPin judul="PIN viewer" keterangan="Akses lihat-saja ke dashboard (tanpa Input Order)." url="/api/admin/pin-viewer" pakaiLama={false} />
       </div>
     </div>

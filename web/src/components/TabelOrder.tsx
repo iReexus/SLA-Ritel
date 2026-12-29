@@ -42,7 +42,7 @@ function ModalSku({ rekaman, onTutup }: { rekaman: Rekaman; onTutup: () => void 
       </dl>
       {galat && <p role="alert" className="text-bahaya-teks">{galat}</p>}
       {!item && !galat && <p className="text-redup">Memuat SKU...</p>}
-      {item && item.length === 0 && <p className="text-redup">SKU belum ada. Upload Excel WMS untuk melengkapi.</p>}
+      {item && item.length === 0 && <p className="text-redup">SKU belum ada.</p>}
       {item && item.length > 0 && (
         <table className="w-full text-left text-sm">
           <thead className="text-redup"><tr><th className="py-1.5 pr-3">SKU</th><th className="py-1.5 pr-3">Produk</th><th className="py-1.5 pr-3 text-right">Qty</th><th className="py-1.5">Rak</th></tr></thead>

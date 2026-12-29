@@ -31,8 +31,7 @@ Istilah yang dipakai:
 4. Cetak surat jalan 2 rangkap pada label 100 x 120 mm.
 5. Pantau panel "Menunggu sampai toko". Notifikasi dan suara bisa dinyalakan agar admin tahu saat sprinter tiba di toko atau kembali ke gudang.
 6. Bila ada yang salah, tekan **Edit** di riwayat untuk menambah atau menghapus order, mengganti sprinter, atau mengisi jam sampai.
-7. Bila perlu, unggah Excel WMS untuk melengkapi rincian barang.
-8. Lihat hasilnya di halaman laporan.
+7. Lihat hasilnya di halaman laporan.
 
 Jika order ditambah lewat Edit pada SJ hari ini yang belum sampai toko, jam keluar seluruh SJ ikut berubah menjadi jam simpan.
 
@@ -65,7 +64,7 @@ Tombol memeriksa lokasi HP. Bawaannya, HP harus berada dalam 100 meter dari toko
 | Pengaturan | `/pengaturan` | Admin | Mengganti PIN, mengisi token Ginee, mengelola sprinter dan picker |
 | Sprinter | `/sprinter` | Sprinter | Login, daftar tugas, tombol sampai, dan riwayat |
 
-Tombol **Upload Excel WMS** dan **Notifikasi** ada di bagian atas halaman untuk admin.
+Tombol **Notifikasi** ada di bagian atas halaman untuk admin.
 
 Batas tepat waktu bawaan adalah 13 menit dan targetnya 95%. Keduanya bisa diubah di layar, tetapi hanya tersimpan di browser orang itu. Dua orang bisa melihat angka berbeda bila pengaturannya berbeda.
 
@@ -179,12 +178,10 @@ Aplikasi tidak menyimpan foto atau alamat konsumen.
 | Jam sampai toko dan gudang | Tombol sprinter, atau diisi admin lewat Edit |
 | Lokasi HP | GPS HP saat tombol ditekan |
 | Nama konsumen, jam masuk WMS, jam selesai | Diambil dari Ginee |
-| Rincian barang | Diambil dari Ginee, atau diimpor dari Excel WMS |
+| Rincian barang | Diambil dari Ginee |
 | Durasi, qty, tipe order | Dihitung di Google Sheet |
 | Nama dan nomor HP sprinter, nama picker | Diketik admin di Pengaturan |
 | Isi awal daftar picker | Disusun otomatis dari nama di `data sla` bila tab `Master_Picker` belum ada |
-
-Impor Excel hanya mengambil baris dengan metode "Ambil di Toko". Bila kolom metode kosong atau tidak ada, baris tetap diambil. Order yang sudah ada dilewati. Batas berkas 4 MB.
 
 ## 6. Teknologi dan tempat
 
@@ -317,6 +314,7 @@ Pemasangan pertama ke akun Google dan Vercel baru dijelaskan di `README.md`.
 | Tombol Sampai Gudang langsung menyimpan | Pemilik tidak ingin ada pilihan tambahan |
 | Order di SJ boleh ditambah, dihapus, atau diganti | Untuk memperbaiki salah input |
 | Daftar picker punya tab sendiri | Agar bisa ditambah, diubah, dan dihapus seperti sprinter |
+| Fitur Upload Excel WMS dihapus | Tidak terpakai lagi, rincian barang diambil dari Ginee |
 | Dialog bawaan browser diganti dialog buatan sendiri | Agar tampilan seragam |
 | Repo dibuat publik | Agar rekan bisa ikut dan perubahan terpasang otomatis lewat GitHub |
 | Branch `main` tidak diproteksi | Pilihan pemilik |
@@ -361,7 +359,7 @@ Kode tidak menyebut aplikasi kantor selain Ginee/WMS. Daftar ini adalah kebutuha
 | --- | --- | --- |
 | Data order per nomor pesanan: nama penerima dan tanggal order | Surat jalan dan laporan | Ginee, dengan token manual |
 | Jam order masuk dan jam pengepakan selesai | Menghitung lama proses dan SLA | Ginee, dengan token manual |
-| Rincian barang: SKU, nama, jumlah, rak | Rincian order dan jumlah barang per picker | Ginee atau unggah Excel |
+| Rincian barang: SKU, nama, jumlah, rak | Rincian order dan jumlah barang per picker | Ginee, dengan token manual |
 | Akses API resmi yang tidak cepat habis masa berlakunya | Agar token tidak perlu diganti manual | Belum ada |
 | Daftar resmi sprinter dan picker | Agar nama tidak diketik ulang | Diketik admin |
 
