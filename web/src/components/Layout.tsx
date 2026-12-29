@@ -59,7 +59,7 @@ export function Layout({ pengguna }: { pengguna: Pengguna }) {
     if (notifAktif) {
       matikanNotif();
       tutupKotak();
-      setInfo({ jenis: "ok", teks: "Notifikasi sampai toko/gudang dimatikan." });
+      setInfo({ jenis: "ok", teks: "Notifikasi dimatikan." });
       return;
     }
     const h = await nyalakanNotif();
@@ -91,7 +91,7 @@ export function Layout({ pengguna }: { pengguna: Pengguna }) {
           <div className="flex flex-wrap items-center gap-2">
             {admin && (
               <>
-                <button type="button" className={`${tombolAtas} ${notifAktif ? "border-merek bg-merek-muda text-merek-teks hover:bg-merek-muda" : ""}`} aria-pressed={notifAktif} aria-label={notifAktif ? "Matikan notifikasi sampai toko dan gudang" : "Nyalakan notifikasi sampai toko dan gudang"} title={hanyaHalaman ? "Notifikasi Windows belum diizinkan; notifikasi tampil di halaman ini saja" : "Notifikasi bersuara saat surat jalan sampai toko atau sampai gudang"} onClick={ubahNotif}>
+                <button type="button" className={`${tombolAtas} ${notifAktif ? "border-merek bg-merek-muda text-merek-teks hover:bg-merek-muda" : ""}`} aria-pressed={notifAktif} aria-label={notifAktif ? "Matikan notifikasi pesanan masuk, sampai toko, dan sampai gudang" : "Nyalakan notifikasi pesanan masuk, sampai toko, dan sampai gudang"} title={hanyaHalaman ? "Notifikasi Windows belum diizinkan; notifikasi tampil di halaman ini saja" : "Notifikasi bersuara saat pesanan ambil masuk, atau surat jalan sampai toko atau gudang"} onClick={ubahNotif}>
                   <Ikon d={notifAktif ? "M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0" : "M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0M3 3l18 18"} />
                   <span className="hidden sm:inline">{!notifAktif ? "Notifikasi" : hanyaHalaman ? "Notifikasi nyala (di halaman)" : "Notifikasi nyala"}</span>
                 </button>

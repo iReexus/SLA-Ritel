@@ -65,7 +65,7 @@ Tombol memeriksa lokasi HP. Bawaannya, HP harus berada dalam 100 meter dari toko
 | Pengaturan | `/pengaturan` | Admin | Mengganti PIN, mengisi token Ginee, mengelola sprinter dan picker |
 | Sprinter | `/sprinter` | Sprinter | Login, daftar tugas, tombol sampai, dan riwayat |
 
-Tombol **Notifikasi** ada di bagian atas halaman untuk admin.
+Tombol **Notifikasi** ada di bagian atas halaman untuk admin. Selama nyala, ada suara saat pesanan ambil baru masuk, saat surat jalan sampai toko, dan saat sampai gudang. Rekamannya ada di `web/public/suara`. Sprinter yang namanya belum direkam dibacakan suara browser. Untuk menambah rekaman nama, taruh file MP3 di folder itu dan daftarkan namanya di `NAMA_TEREKAM` pada `web/src/lib/notif.ts`.
 
 Batas tepat waktu bawaan adalah 13 menit dan targetnya 95%. Keduanya bisa diubah di layar, tetapi hanya tersimpan di browser orang itu. Dua orang bisa melihat angka berbeda bila pengaturannya berbeda.
 

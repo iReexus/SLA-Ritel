@@ -15,7 +15,14 @@ const AWALAN_SUDAH = "sla-ritel:notif2:";
 /** Jeda cek saat notifikasi aktif. Chrome bisa memperlambat tab yang tersembunyi sampai sekitar 1 menit. */
 const JEDA_PANTAU = 15000;
 
-type Jenis = "toko" | "gudang";
+type Jenis = "toko" | "gudang" | "pesanan";
+
+interface PesananMasuk {
+  id: string;
+  order: string;
+  konsumen: string;
+  metode: string;
+}
 
 interface Ringkas {
   menunggu: SuratJalan[];
@@ -130,8 +137,48 @@ if (typeof window !== "undefined") {
   window.addEventListener("keydown", buka, { capture: true });
 }
 
+const NAMA_TEREKAM = ["rafly", "pebry", "agung", "johari", "amar", "aditia", "akhdan", "ardhi", "rizki", "deni", "muhsin", "ilham"];
+const rekaman = new Map<string, Promise<AudioBuffer>>();
+let antreSampai = 0;
+
+function muatRekaman(ctx: AudioContext, nama: string): Promise<AudioBuffer> {
+  const ada = rekaman.get(nama);
+  if (ada) return ada;
+  const baru = fetch(`/suara/${nama}.mp3`).then(async (r) => {
+    if (!r.ok) throw new Error(`${nama}: status ${r.status}`);
+    return ctx.decodeAudioData(await r.arrayBuffer());
+  });
+  rekaman.set(nama, baru);
+  baru.catch(() => rekaman.delete(nama));
+  return baru;
+}
+
+async function putarRekaman(nama: string[], jeda: number, cadangan: () => void) {
+  const ctx = konteksAudio();
+  if (!ctx) return;
+  try {
+    const potongan = await Promise.all(nama.map((n) => muatRekaman(ctx, n)));
+    let t = Math.max(ctx.currentTime + jeda, antreSampai);
+    for (const buffer of potongan) {
+      const sumber = ctx.createBufferSource();
+      sumber.buffer = buffer;
+      sumber.connect(ctx.destination);
+      sumber.start(t);
+      t += buffer.duration;
+    }
+    antreSampai = t + 0.3;
+  } catch (e) {
+    console.warn("[notif] rekaman gagal:", e);
+    cadangan();
+  }
+}
+
+export function rekamanSprinter(sprinter: string): string | undefined {
+  return sprinter.toLowerCase().split(/[^a-z]+/).find((kata) => NAMA_TEREKAM.includes(kata));
+}
+
 /** Toko: dua nada naik. Gudang: tiga nada naik (lebih panjang). */
-export function bunyikan(jenis: Jenis) {
+export function bunyikan(jenis: Exclude<Jenis, "pesanan">) {
   const ctx = konteksAudio();
   if (!ctx) return;
   const nada = jenis === "toko" ? [784, 1047] : [659, 784, 1047];
@@ -258,7 +305,7 @@ export async function nyalakanNotif(): Promise<HasilNyala> {
 
 /** Contoh notifikasi untuk mengecek suara, notifikasi Windows, dan kotak di halaman. */
 export function tesNotif() {
-  tampilkan("Tes notifikasi", "Contoh: SJ-RTL-000000-000 · SPRINTER · 12:00 · 3 order", "sla-ritel-tes", "toko", "Tes. Sprinter sampai toko");
+  tampilkan("Tes notifikasi", "Contoh: SJ-RTL-000000-000 · SPRINTER · 12:00 · 3 order", "sla-ritel-tes", "toko", "Tes. Sprinter sampai toko", ["sampai-toko"]);
 }
 
 export function matikanNotif() {
@@ -271,9 +318,10 @@ export function matikanNotif() {
   kabari();
 }
 
-function tampilkan(judul: string, isi: string, tag: string, jenis: Jenis, ucapan?: string) {
-  bunyikan(jenis);
-  if (ucapan) ucapkan(ucapan);
+function tampilkan(judul: string, isi: string, tag: string, jenis: Jenis, ucapan: string, suara?: string[]) {
+  if (jenis !== "pesanan") bunyikan(jenis);
+  if (suara) void putarRekaman(suara, jenis === "pesanan" ? 0 : 0.6, () => ucapkan(ucapan));
+  else ucapkan(ucapan);
   tambahKotak(judul, isi, jenis);
   if (izinNotif() !== "granted") return;
   try {
@@ -341,8 +389,27 @@ export function amatiRingkas(d: Ringkas) {
     const jam = jenis === "toko" ? s.tiba : s.kembali;
     const isi = `${s.sprinter} · ${jam} · ${s.jumlah} order`;
     const ucapan = `${namaRapi(s.sprinter || "Sprinter")} sampai ${jenis === "toko" ? "toko" : "gudang"}`;
-    tampilkan(judul, isi, `sla-ritel-${s.sj}-${jenis}`, jenis, ucapan);
+    const nama = rekamanSprinter(s.sprinter);
+    tampilkan(judul, isi, `sla-ritel-${s.sj}-${jenis}`, jenis, ucapan, nama ? [nama, `sampai-${jenis}`] : undefined);
   }
+}
+
+const pesananTercatat = new Set<string>();
+let pesananSiap = false;
+let pesananDiumpan = 0;
+
+export function amatiPengambilan(pesanan: PesananMasuk[]) {
+  pesananDiumpan = Date.now();
+  const baru = pesanan.filter((p) => !pesananTercatat.has(p.id));
+  baru.forEach((p) => pesananTercatat.add(p.id));
+  const pertama = !pesananSiap;
+  pesananSiap = true;
+  if (pertama || !aktif) return;
+  const bunyi = baru.filter((p) => klaim(p.id, "pesanan"));
+  if (!bunyi.length) return;
+  const judul = bunyi.length === 1 ? `Pesanan masuk: ${bunyi[0].order}` : `${bunyi.length} pesanan masuk`;
+  const isi = bunyi.length === 1 ? `${bunyi[0].konsumen || "-"} · ${bunyi[0].metode}` : bunyi.map((p) => p.order).join(", ");
+  tampilkan(judul, isi, `sla-ritel-pesanan-${bunyi[0].id}`, "pesanan", "Ada pesanan masuk", ["pesanan-masuk"]);
 }
 
 /**
@@ -354,6 +421,14 @@ export function usePantauSampai(boleh: boolean) {
   const nyala = useNotifAktif();
   useEffect(() => {
     if (!boleh || !nyala) return;
+    const tarikPesanan = async () => {
+      if (Date.now() - pesananDiumpan < JEDA_PANTAU / 2) return;
+      try {
+        amatiPengambilan((await api.ambil<{ pesanan: PesananMasuk[] }>("/api/admin/pengambilan")).pesanan);
+      } catch (e) {
+        console.warn("[notif] cek pesanan gagal:", e);
+      }
+    };
     let jalan = false;
     const tarik = async () => {
       if (jalan || Date.now() - terakhirDiumpan < JEDA_PANTAU / 2) return;
@@ -366,8 +441,12 @@ export function usePantauSampai(boleh: boolean) {
         jalan = false;
       }
     };
-    void tarik();
-    const t = setInterval(() => void tarik(), JEDA_PANTAU);
+    const cek = () => {
+      void tarik();
+      void tarikPesanan();
+    };
+    cek();
+    const t = setInterval(cek, JEDA_PANTAU);
     return () => clearInterval(t);
   }, [boleh, nyala]);
 }

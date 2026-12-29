@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "../lib/api";
+import { amatiPengambilan } from "../lib/notif";
 import { useSegarOtomatis } from "../lib/segar";
 import type { ItemSku } from "../lib/tipe";
 import { Panel } from "./Bagian";
@@ -83,6 +84,7 @@ export function MenungguPengambilan() {
       const d = await api.ambil<{ pesanan: Pesanan[]; sekarang: number }>("/api/admin/pengambilan");
       setData({ pesanan: d.pesanan, selisih: d.sekarang - Date.now() / 1000 });
       setGalat("");
+      amatiPengambilan(d.pesanan);
     } catch (e) {
       setGalat(e instanceof Error ? e.message : "Gagal memuat");
     }
