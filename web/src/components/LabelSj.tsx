@@ -1,4 +1,5 @@
 import { createPortal } from "react-dom";
+import { barcodeAngka } from "../lib/barcode";
 import { labelTanggal } from "../lib/sla";
 import type { SuratJalan } from "../lib/tipe";
 
@@ -9,13 +10,24 @@ export interface DetailSj {
 
 export type Ukuran = "150" | "120";
 
-const MAKS_BARIS: Record<Ukuran, number> = { "150": 18, "120": 12 };
+const MAKS_BARIS: Record<Ukuran, number> = { "150": 8, "120": 5 };
+const LEBAR_BARCODE = 46.5;
 
 export function bagiHalaman<T>(daftar: T[], maks: number): T[][] {
   if (!daftar.length) return [[]];
   const jumlah = Math.ceil(daftar.length / maks);
   const per = Math.ceil(daftar.length / jumlah);
   return Array.from({ length: jumlah }, (_, i) => daftar.slice(i * per, (i + 1) * per));
+}
+
+function Barcode({ order }: { order: string }) {
+  const { lebar, path } = barcodeAngka(order);
+  const garis = lebar * 0.375 <= LEBAR_BARCODE ? 0.375 : 0.25;
+  return (
+    <svg viewBox={`0 0 ${lebar} 1`} preserveAspectRatio="none" style={{ width: `${lebar * garis}mm`, height: "7mm" }} className="ml-auto block" role="img" aria-label={`Barcode ${order}`}>
+      <path d={path} fill="#000" />
+    </svg>
+  );
 }
 
 function Lembar({ detail, ukuran, rangkap, halaman, isi, mulai }: { detail: DetailSj; ukuran: Ukuran; rangkap: number; halaman: [number, number]; isi: DetailSj["item"]; mulai: number }) {
@@ -42,14 +54,17 @@ function Lembar({ detail, ukuran, rangkap, halaman, isi, mulai }: { detail: Deta
       </div>
       <table className="mt-[2mm] w-full border-collapse text-[8.5pt]">
         <thead>
-          <tr className="border-y border-black text-left"><th className="w-[7mm] py-[0.8mm]">No</th><th className="py-[0.8mm]">No Pesanan</th><th className="py-[0.8mm]">Konsumen</th></tr>
+          <tr className="border-y border-black text-left"><th className="py-[0.8mm] pr-[2.5mm]">No</th><th className="py-[0.8mm]">No Pesanan / Konsumen</th><th className="py-[0.8mm] text-right">Barcode</th></tr>
         </thead>
         <tbody>
           {isi.map((it, i) => (
             <tr key={it.order} className="border-b border-neutral-400">
               <td className="py-[0.8mm]">{mulai + i + 1}</td>
-              <td className="py-[0.8mm] font-mono">{it.order}</td>
-              <td className="max-w-[40mm] truncate py-[0.8mm]">{it.konsumen || "-"}</td>
+              <td className="max-w-0 w-full py-[0.8mm] pr-[3.75mm]">
+                <p className="font-mono font-bold">{it.order}</p>
+                <p className="truncate">{it.konsumen || "-"}</p>
+              </td>
+              <td className="py-[0.8mm]"><Barcode order={it.order} /></td>
             </tr>
           ))}
         </tbody>
