@@ -647,6 +647,10 @@ export default function InputOrder() {
 
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+      <div className="lg:col-span-2">
+        <MenungguPengambilan />
+      </div>
+
       <div className="flex flex-col">
         <Panel className="flex-1" judul="Input order keluar" keterangan="Satu batch = satu surat jalan. Jam keluar diisi otomatis dari jam server saat disimpan.">
           <div className="grid gap-3 sm:grid-cols-3">
@@ -780,10 +784,6 @@ export default function InputOrder() {
             </ul>
           )}
         </Panel>
-      </div>
-
-      <div className="lg:col-span-2">
-        <MenungguPengambilan />
       </div>
 
       <div className="lg:col-span-2">

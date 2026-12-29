@@ -48,7 +48,7 @@ function Kategori({ judul, pesanan, kini }: { judul: string; pesanan: Pesanan[];
       {pesanan.length === 0 ? (
         <p className="text-sm text-redup">Tidak ada pesanan yang menunggu.</p>
       ) : (
-        <ul className="flex max-h-[480px] flex-col gap-2 overflow-auto" data-lenis-prevent>
+        <ul className="flex max-h-[300px] flex-col gap-2 overflow-auto" data-lenis-prevent>
           {pesanan.map((p) => (
             <li key={p.id} className="rounded-[10px] border border-garis px-3 py-2.5 text-sm">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
