@@ -763,15 +763,11 @@ export default function InputOrder() {
       </div>
 
       <div className="flex flex-col lg:h-0 lg:min-h-full">
-        <MenungguPengambilan />
-      </div>
-
-      <div className="lg:col-span-2">
-        <Panel judul="Menunggu sampai toko" keterangan={`${data.menunggu.length} surat jalan di perjalanan`}>
+        <Panel className="flex min-h-0 flex-1 flex-col" judul="Menunggu sampai toko" keterangan={`${data.menunggu.length} surat jalan di perjalanan`}>
           {data.menunggu.length === 0 ? (
             <p className="text-sm text-redup">Tidak ada surat jalan yang menunggu.</p>
           ) : (
-            <ul className="grid max-h-[420px] gap-2 overflow-auto lg:grid-cols-2" data-lenis-prevent>
+            <ul className="flex min-h-0 flex-1 flex-col gap-2 overflow-auto" data-lenis-prevent>
               {data.menunggu.map((s) => (
                 <li key={s.sj} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-[10px] border border-garis px-3 py-2 text-sm">
                   <b className="font-mono">{s.sj}</b>
@@ -784,6 +780,10 @@ export default function InputOrder() {
             </ul>
           )}
         </Panel>
+      </div>
+
+      <div className="lg:col-span-2">
+        <MenungguPengambilan />
       </div>
 
       <div className="lg:col-span-2">
