@@ -27,7 +27,6 @@ const TAHAP = [
   { nama: "Dikirim", ikon: <><circle cx="5.5" cy="18.5" r="2.3" /><circle cx="18.5" cy="18.5" r="2.3" /><path d="M14 4h2.5l2 12.2M7.8 18.5H13c.5-3 2-5 4.5-6M2.5 16.5c0-2.5 1.5-4 4-4H11l2 6M2.5 4.5H9V10H2.5z" /></> },
   { nama: "Sampai toko", ikon: <><path d="M4 11v9a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-9M9 21v-6h6v6" /><path d="M4.5 3h15L22 8a3.3 3.3 0 0 1-6.6 0 3.4 3.4 0 0 1-6.8 0A3.3 3.3 0 0 1 2 8Z" /></> }
 ];
-const DIKIRIM = 2;
 const SAMPAI = 3;
 
 const jamMasuk = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" });
@@ -42,8 +41,8 @@ function durasi(detik: number): string {
 
 function Sisa({ pesanan, kini }: { pesanan: Pesanan; kini: number }) {
   const sampai = pesanan.waktu[SAMPAI];
-  if (sampai) return <span className="whitespace-nowrap rounded-full bg-ok-muda px-2.5 py-0.5 font-mono text-sm font-bold text-ok-teks">Total {durasi(Math.max(0, sampai - pesanan.masuk))}</span>;
-  if (pesananOffline(pesanan) || tahapKini(pesanan) >= DIKIRIM) return <span className="whitespace-nowrap rounded-full bg-neutral-100 px-2.5 py-0.5 font-mono text-sm font-bold text-redup">Sudah {durasi(Math.max(0, kini - pesanan.masuk))}</span>;
+  if (sampai) return <span className={`whitespace-nowrap rounded-full px-2.5 py-0.5 font-mono text-sm font-bold ${sampai - pesanan.masuk > BATAS_DETIK ? "bg-bahaya-muda text-bahaya-teks" : "bg-ok-muda text-ok-teks"}`}>Total {durasi(Math.max(0, sampai - pesanan.masuk))}</span>;
+  if (pesananOffline(pesanan)) return <span className="whitespace-nowrap rounded-full bg-neutral-100 px-2.5 py-0.5 font-mono text-sm font-bold text-redup">Sudah {durasi(Math.max(0, kini - pesanan.masuk))}</span>;
   const sisa = pesanan.masuk + BATAS_DETIK - kini;
   const lewat = sisa < 0;
   const warna = lewat ? "bg-bahaya-muda text-bahaya-teks" : sisa <= HAMPIR_DETIK ? "bg-waspada-muda text-waspada" : "bg-ok-muda text-ok-teks";
@@ -157,7 +156,7 @@ export function MenungguPengambilan() {
   const kini = detik + (data?.selisih ?? 0);
 
   return (
-    <Panel judul="Menunggu pengambilan" keterangan="Proses dari Ginee, sampai toko dari spreadsheet. Ambil Di Toko dibatasi 13 menit sampai dikirim, Ambil Sendiri tanpa batas waktu.">
+    <Panel judul="Menunggu pengambilan" keterangan="Proses dari Ginee, sampai toko dari spreadsheet. Ambil Di Toko dibatasi 13 menit sejak masuk sampai toko, Ambil Sendiri tanpa batas waktu.">
       {galat && <p role="alert" className="mb-2 text-sm font-medium text-bahaya-teks">{galat}</p>}
       {!data && !galat && <p className="text-sm text-redup">Mengambil data dari Ginee...</p>}
       {data && (
