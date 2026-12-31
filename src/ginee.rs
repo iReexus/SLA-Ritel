@@ -22,8 +22,8 @@ use tokio::task::JoinSet;
 use crate::{
     akses::{St, wajib_admin},
     error::{AppError, Hasil, ok},
-    gudang::{Gudang, normal_order},
-    waktu::epoch,
+    gudang::{Gudang, SuratJalan, normal_order},
+    waktu::{epoch, epoch_wib},
 };
 
 const BASE: &str = "https://bizapi.ginee.com";
@@ -31,6 +31,7 @@ pub const KUNCI_TOKEN: &str = "ginee:token";
 const SEGEL_AAD: &[u8] = b"sla-ritel:ginee-token";
 const METODE_AMBIL: [&str; 2] = ["Ambil di toko", "Ambil Sendiri di Toko Offline Karawaci Tangerang"];
 const UMUR_PENGAMBILAN: Duration = Duration::from_secs(10);
+const TAMPIL_SETELAH_SELESAI: f64 = 15.0 * 60.0;
 
 static HTTP: LazyLock<reqwest::Client> = LazyLock::new(|| reqwest::Client::builder().timeout(Duration::from_secs(20)).build().expect("klien http Ginee"));
 
@@ -49,6 +50,9 @@ pub struct Pengambilan {
     konsumen: String,
     metode: String,
     masuk: f64,
+    waktu: [Option<f64>; 5],
+    sj: String,
+    sprinter: String,
     item: Vec<Item>,
 }
 
@@ -150,18 +154,33 @@ fn item_dari(r: &Value) -> Vec<Item> {
         .collect()
 }
 
-fn susun_pengambilan(rekaman: &[Value]) -> Vec<Pengambilan> {
+fn susun_pengambilan(rekaman: &[Value], surat: &[SuratJalan], kini: f64) -> Vec<Pengambilan> {
+    let sj_order: HashMap<&str, &SuratJalan> = surat.iter().rev().flat_map(|s| s.orders.iter().map(move |o| (o.as_str(), s))).collect();
     rekaman
         .iter()
-        .filter(|r| !["wait_ship", "completed_ship", "cancel_ship"].iter().any(|s| r["outboundBillStatus"] == *s))
+        .filter(|r| r["outboundBillStatus"] != "cancel_ship")
         .filter_map(|r| {
+            let masuk = angka(&r["createTime"])?;
+            let order = normal_order(&teks(&r["channelOrderNo"]));
+            let s = sj_order.get(order.as_str());
+            let jam_sj = |jam: fn(&SuratJalan) -> &str| s.and_then(|s| epoch_wib(&s.tanggal, jam(s)));
+            let keluar = jam_sj(|s| &s.keluar).or_else(|| angka(&r["outboundTime"]));
+            let sampai = jam_sj(|s| &s.tiba);
+            let akhir = if s.is_some() { sampai } else { keluar };
+            let basi = r["outboundBillStatus"] == "completed_ship" && serial_wib(masuk) != serial_wib(kini);
+            if basi || akhir.is_some_and(|t| kini - t > TAMPIL_SETELAH_SELESAI) {
+                return None;
+            }
             Some(Pengambilan {
                 id: teks(&r["outboundBillNo"]),
-                order: normal_order(&teks(&r["channelOrderNo"])),
                 konsumen: teks(&r["recipient"]),
                 metode: teks(&r["logisticName"]),
-                masuk: angka(&r["createTime"])?,
+                masuk,
+                waktu: [Some(masuk), angka(&r["startPickingTime"]), angka(&r["packageTime"]), keluar, sampai],
+                sj: s.map(|s| s.sj.clone()).unwrap_or_default(),
+                sprinter: s.map(|s| s.sprinter.clone()).unwrap_or_default(),
                 item: item_dari(r),
+                order,
             })
         })
         .collect()
@@ -183,7 +202,7 @@ async fn daftar_pengambilan(g: &Gudang) -> Hasil<Vec<Pengambilan>> {
     });
     let data = minta(&token, "/ginee-wms/outOutboundBill/list", badan).await.map_err(AppError::internal)?;
     let rekaman = data["records"].as_array().or_else(|| data["content"].as_array()).ok_or_else(|| AppError::internal("Daftar order Ginee tidak terbaca"))?;
-    let daftar = susun_pengambilan(rekaman);
+    let daftar = susun_pengambilan(rekaman, &papan.surat, epoch() as f64);
     *simpan = Some((Instant::now(), daftar.clone()));
     Ok(daftar)
 }
@@ -341,20 +360,42 @@ mod uji {
     }
 
     #[test]
-    fn pengambilan_hanya_yang_belum_menunggu_outbound() {
-        let rekaman = |no: &str, status: &str| {
-            json!({ "outboundBillNo": no, "channelOrderNo": "810406", "recipient": "Budi", "outboundBillStatus": status, "createTime": 1000.0,
+    fn pengambilan_tampil_sampai_toko() {
+        let kini = epoch_wib("2026-12-31", "10:30:00").unwrap();
+        assert_eq!(pecahan_wib(kini), 10.5 / 24.0);
+        let rekaman = |order: &str, status: &str, menit_lalu: f64, keluar: bool| {
+            let masuk = kini - menit_lalu * 60.0;
+            json!({ "outboundBillNo": order, "channelOrderNo": order, "recipient": "Budi", "outboundBillStatus": status, "createTime": masuk,
+                "startPickingTime": masuk + 60.0, "packageTime": null, "outboundTime": if keluar { json!(masuk + 300.0) } else { Value::Null },
                 "detailList": [{ "itemSku": "A1", "itemName": "Busi", "requestNum": 2.0, "inventoryDTOList": [{ "shelfName": "R1" }] }] })
         };
-        let hasil = susun_pengambilan(&[
-            rekaman("OB1", "picking"),
-            rekaman("OB2", "wait_ship"),
-            rekaman("OB3", "completed_ship"),
-            rekaman("OB4", "cancel_ship"),
+        let baris = |sj: &str, orders: &str, tiba: &str, dibuat: &str| [sj, "2026-12-31", "10:05:00", "BUDI", orders, "1", "", tiba, "", dibuat].map(String::from).to_vec();
+        let surat = crate::gudang::urai_sj(&[
+            baris("SJ-LAMA", "103", "", "1"),
+            baris("SJ-BARU", "103", "10:20:00", "2"),
+            baris("SJ-JALAN", "104", "", "3"),
+            baris("SJ-USAI", "105", "10:10:00", "4"),
         ]);
-        let ringkas: Vec<_> = hasil.iter().map(|p| p.id.as_str()).collect();
-        assert_eq!(ringkas, ["OB1"]);
+        let hasil = susun_pengambilan(
+            &[
+                rekaman("101", "picking", 5.0, false),
+                rekaman("102", "wait_ship", 9.0, false),
+                rekaman("103", "completed_ship", 30.0, true),
+                rekaman("104", "completed_ship", 40.0, true),
+                rekaman("105", "completed_ship", 40.0, true),
+                rekaman("106", "completed_ship", 10.0, true),
+                rekaman("107", "completed_ship", 40.0, true),
+                rekaman("108", "cancel_ship", 5.0, false),
+                rekaman("104", "completed_ship", 1440.0, true),
+                rekaman("109", "picking", 1440.0, false),
+            ],
+            &surat,
+            kini,
+        );
+        assert_eq!(hasil.iter().map(|p| p.order.as_str()).collect::<Vec<_>>(), ["101", "102", "103", "104", "106", "109"]);
         assert_eq!((hasil[0].item[0].sku.as_str(), hasil[0].item[0].qty, hasil[0].item[0].rak.as_str()), ("A1", 2.0, "R1"));
+        let menit = hasil[2].waktu.map(|w| w.map(|w| ((w - hasil[2].masuk) / 60.0).round() as i64));
+        assert_eq!((hasil[2].sj.as_str(), hasil[2].sprinter.as_str(), menit), ("SJ-BARU", "BUDI", [Some(0), Some(1), None, Some(5), Some(20)]));
     }
 
     #[test]

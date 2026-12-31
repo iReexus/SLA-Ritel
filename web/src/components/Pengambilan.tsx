@@ -11,6 +11,9 @@ interface Pesanan {
   konsumen: string;
   metode: string;
   masuk: number;
+  waktu: (number | null)[];
+  sj: string;
+  sprinter: string;
   item: (Omit<ItemSku, "qty"> & { qty: number })[];
 }
 
@@ -18,7 +21,12 @@ const BATAS_DETIK = 13 * 60;
 const HAMPIR_DETIK = 5 * 60;
 const JEDA = 15000;
 
-const jamMasuk = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" });
+const TAHAP = ["Masuk", "Diproses", "Dikemas", "Keluar gudang", "Sampai toko"];
+const DIKEMAS = 2;
+const SAMPAI = 4;
+
+const jam = new Intl.DateTimeFormat("id-ID", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" });
+const tahapKini = (p: Pesanan) => p.waktu.findLastIndex((w) => w !== null);
 
 function durasi(detik: number): string {
   const menit = Math.floor(detik / 60);
@@ -27,12 +35,36 @@ function durasi(detik: number): string {
 }
 
 function Sisa({ pesanan, kini }: { pesanan: Pesanan; kini: number }) {
-  if (pesananOffline(pesanan)) return <span className="whitespace-nowrap rounded-full bg-neutral-100 px-2.5 py-0.5 font-mono text-sm font-bold text-redup">Sudah {durasi(Math.max(0, kini - pesanan.masuk))}</span>;
+  const sampai = pesanan.waktu[SAMPAI];
+  if (sampai) return <span className="whitespace-nowrap rounded-full bg-ok-muda px-2.5 py-0.5 font-mono text-sm font-bold text-ok-teks">Total {durasi(Math.max(0, sampai - pesanan.masuk))}</span>;
+  if (pesananOffline(pesanan) || tahapKini(pesanan) >= DIKEMAS) return <span className="whitespace-nowrap rounded-full bg-neutral-100 px-2.5 py-0.5 font-mono text-sm font-bold text-redup">Sudah {durasi(Math.max(0, kini - pesanan.masuk))}</span>;
   const sisa = pesanan.masuk + BATAS_DETIK - kini;
   const lewat = sisa < 0;
   const warna = lewat ? "bg-bahaya-muda text-bahaya-teks" : sisa <= HAMPIR_DETIK ? "bg-waspada-muda text-waspada" : "bg-ok-muda text-ok-teks";
   const teks = lewat ? `Lewat ${durasi(-sisa)}` : `Sisa ${durasi(sisa)}`;
   return <span className={`whitespace-nowrap rounded-full px-2.5 py-0.5 font-mono text-sm font-bold ${warna}`}>{teks}</span>;
+}
+
+function Tahapan({ pesanan }: { pesanan: Pesanan }) {
+  const kini = tahapKini(pesanan);
+  return (
+    <ol className="isolate mt-3 grid grid-cols-5">
+      {TAHAP.map((nama, i) => {
+        const lewat = i <= kini;
+        const waktu = pesanan.waktu[i];
+        return (
+          <li key={nama} aria-current={i === kini ? "step" : undefined} className="relative flex flex-col items-center px-0.5 text-center text-xs">
+            {i > 0 && <span aria-hidden="true" className={`absolute right-1/2 top-[9px] h-0.5 w-full ${lewat ? "bg-ok" : "bg-garis"}`} />}
+            <span className={`relative z-10 grid size-5 place-items-center rounded-full border-2 ${lewat ? "border-ok bg-ok text-white" : "border-garis-tebal bg-white"} ${i === kini && kini < SAMPAI ? "ring-4 ring-ok-muda" : ""}`}>
+              {lewat && <svg viewBox="0 0 24 24" className="size-3" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10" /></svg>}
+            </span>
+            <span className={`mt-1.5 leading-tight ${i === kini ? "font-bold text-ok-teks" : lewat ? "" : "text-redup"}`}>{nama}</span>
+            <span className="font-mono text-redup">{waktu ? jam.format(waktu * 1000) : "-"}</span>
+          </li>
+        );
+      })}
+    </ol>
+  );
 }
 
 function Kategori({ judul, pesanan, kini }: { judul: string; pesanan: Pesanan[]; kini: number }) {
@@ -45,7 +77,7 @@ function Kategori({ judul, pesanan, kini }: { judul: string; pesanan: Pesanan[];
       {pesanan.length === 0 ? (
         <p className="text-sm text-redup">Tidak ada pesanan yang menunggu.</p>
       ) : (
-        <ul className="flex max-h-[300px] flex-col gap-2 overflow-auto" data-lenis-prevent>
+        <ul className="flex max-h-[420px] flex-col gap-2 overflow-auto" data-lenis-prevent>
           {pesanan.map((p) => (
             <li key={p.id} className="rounded-[10px] border border-garis px-3 py-2.5 text-sm">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -53,16 +85,23 @@ function Kategori({ judul, pesanan, kini }: { judul: string; pesanan: Pesanan[];
                 <span className="min-w-0 truncate">{p.konsumen || "-"}</span>
                 <span className="ml-auto"><Sisa pesanan={p} kini={kini} /></span>
               </div>
-              <p className="mt-0.5 text-xs text-redup">Masuk {jamMasuk.format(p.masuk * 1000)}</p>
-              <ul className="mt-2 flex flex-col gap-1 border-t border-garis pt-2">
-                {p.item.map((i, n) => (
-                  <li key={n} className="flex items-baseline gap-2 text-xs">
-                    <b className="w-8 flex-none font-mono">{i.qty}x</b>
-                    <span className="min-w-0 flex-1 break-words">{i.nama} <span className="font-mono text-redup">{i.sku}</span></span>
-                    <span className="flex-none font-mono font-semibold">{i.rak || "-"}</span>
-                  </li>
-                ))}
-              </ul>
+              {p.sj && <p className="mt-0.5 truncate text-xs text-redup">{p.sprinter} · {p.sj}</p>}
+              <Tahapan pesanan={p} />
+              <details className="group mt-2">
+                <summary className="inline-flex cursor-pointer list-none items-center gap-1 rounded py-1 text-xs font-semibold text-redup hover:text-teks [&::-webkit-details-marker]:hidden">
+                  {p.item.length} barang
+                  <svg viewBox="0 0 24 24" className="size-3.5 transition-transform duration-150 group-open:rotate-180" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+                </summary>
+                <ul className="mt-1 flex flex-col gap-1 border-t border-garis pt-2">
+                  {p.item.map((i, n) => (
+                    <li key={n} className="flex items-baseline gap-2 text-xs">
+                      <b className="w-8 flex-none font-mono">{i.qty}x</b>
+                      <span className="min-w-0 flex-1 break-words">{i.nama} <span className="font-mono text-redup">{i.sku}</span></span>
+                      <span className="flex-none font-mono font-semibold">{i.rak || "-"}</span>
+                    </li>
+                  ))}
+                </ul>
+              </details>
             </li>
           ))}
         </ul>
@@ -93,11 +132,11 @@ export function MenungguPengambilan() {
     return () => clearInterval(t);
   }, []);
 
-  const urut = useMemo(() => [...(data?.pesanan ?? [])].sort((a, b) => a.masuk - b.masuk), [data]);
+  const urut = useMemo(() => [...(data?.pesanan ?? [])].sort((a, b) => tahapKini(a) - tahapKini(b) || a.masuk - b.masuk), [data]);
   const kini = detik + (data?.selisih ?? 0);
 
   return (
-    <Panel judul="Menunggu pengambilan" keterangan="Pesanan dari Ginee. Ambil sendiri dibatasi 13 menit sejak pesanan masuk, Offline tanpa batas waktu.">
+    <Panel judul="Menunggu pengambilan" keterangan="Proses dari Ginee, sampai toko dari spreadsheet. Ambil sendiri dibatasi 13 menit sampai dikemas, Offline tanpa batas waktu.">
       {galat && <p role="alert" className="mb-2 text-sm font-medium text-bahaya-teks">{galat}</p>}
       {!data && !galat && <p className="text-sm text-redup">Mengambil data dari Ginee...</p>}
       {data && (

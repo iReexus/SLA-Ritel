@@ -22,6 +22,7 @@ interface PesananMasuk {
   order: string;
   konsumen: string;
   metode: string;
+  waktu: (number | null)[];
 }
 
 interface Ringkas {
@@ -420,7 +421,7 @@ let pesananDiumpan = 0;
 
 export function amatiPengambilan(pesanan: PesananMasuk[]) {
   pesananDiumpan = Date.now();
-  const baru = pesanan.filter((p) => !pesananTercatat.has(p.id));
+  const baru = pesanan.filter((p) => !p.waktu[2] && !p.waktu[3] && !pesananTercatat.has(p.id));
   baru.forEach((p) => pesananTercatat.add(p.id));
   const pertama = !pesananSiap;
   pesananSiap = true;

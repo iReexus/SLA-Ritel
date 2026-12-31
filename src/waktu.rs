@@ -83,6 +83,11 @@ pub fn jam_tekan(kiriman: Option<&str>, batas_bawah: &str, sekarang: &str) -> St
     }
 }
 
+pub fn epoch_wib(tanggal: &str, jam: &str) -> Option<f64> {
+    let hari = serial_tanggal(baca_ymd(tanggal)?) - 25569;
+    Some((hari as f64 + pecahan_hari(&normal_jam(jam)?)) * 86400.0 - 7.0 * 3600.0)
+}
+
 pub fn pecahan_hari(jam: &str) -> f64 {
     let p: Vec<f64> = jam.split(':').map(|x| x.parse().unwrap_or(0.0)).collect();
     (p[0] * 3600.0 + p[1] * 60.0 + p.get(2).copied().unwrap_or(0.0)) / 86400.0
