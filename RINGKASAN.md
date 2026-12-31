@@ -91,14 +91,14 @@ Nama kolom di bawah berasal dari kode. Judul kolom asli di Sheet belum dicocokka
 | J | Sprinter | Nama sprinter **[PRIBADI]**. Nilai `GUDANG` berarti diambil di gudang, `BESOK` berarti dikirim besok |
 | K | Jam sampai toko | Jam tiba di toko |
 | L | Picker | Nama picker **[PRIBADI]**, bisa lebih dari satu, dipisah koma |
-| M | Proses | Lama proses order, menit. Diisi rumus Sheet |
-| N | Tunggu | Lama menunggu sprinter, menit. Diisi rumus Sheet |
-| O | Antar | Lama antar ke toko, menit. Tidak ditulis aplikasi |
+| M | Proses | Lama proses order, menit:detik. Diisi rumus Sheet |
+| N | Tunggu | Lama menunggu sprinter, menit:detik. Diisi rumus Sheet |
+| O | Antar | Lama antar ke toko, menit:detik. Tidak ditulis aplikasi |
 | P | Total | Total durasi yang dibandingkan dengan batas SLA. Tidak ditulis aplikasi. Rumus persisnya belum pasti |
 | Q | Jam masuk (jam) | Angka jam order masuk, untuk grafik per jam. Diisi rumus Sheet |
 | R | Belum pasti | Tidak dibaca khusus oleh aplikasi |
 | S | Jam sampai gudang | Jam sprinter kembali |
-| T | Waktu toko ke gudang | Lama perjalanan kembali, menit. Diisi rumus Sheet |
+| T | Waktu toko ke gudang | Lama perjalanan kembali, menit:detik. Diisi rumus Sheet |
 | U | No surat jalan | Nomor SJ |
 
 ### `Data_SKU`: satu baris per barang dalam order
