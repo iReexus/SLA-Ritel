@@ -21,10 +21,16 @@ const BATAS_DETIK = 13 * 60;
 const HAMPIR_DETIK = 5 * 60;
 const JEDA = 15000;
 
-const TAHAP = ["Masuk", "Diproses", "Dikemas", "Keluar gudang", "Sampai toko"];
-const DIKEMAS = 2;
-const SAMPAI = 4;
+const TAHAP = [
+  { nama: "Masuk", ikon: <><rect x="8" y="2" width="8" height="4" rx="1" /><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2M12 11h4M12 16h4M8 11h.01M8 16h.01" /></> },
+  { nama: "Diproses", ikon: <><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z" /><path d="m3.3 7 8.7 5 8.7-5M12 22V12" /></> },
+  { nama: "Dikirim", ikon: <><circle cx="5.5" cy="18.5" r="2.3" /><circle cx="18.5" cy="18.5" r="2.3" /><path d="M14 4h2.5l2 12.2M7.8 18.5H13c.5-3 2-5 4.5-6M2.5 16.5c0-2.5 1.5-4 4-4H11l2 6M2.5 4.5H9V10H2.5z" /></> },
+  { nama: "Sampai toko", ikon: <><path d="M4 11v9a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-9M9 21v-6h6v6" /><path d="M4.5 3h15L22 8a3.3 3.3 0 0 1-6.6 0 3.4 3.4 0 0 1-6.8 0A3.3 3.3 0 0 1 2 8Z" /></> }
+];
+const DIKIRIM = 2;
+const SAMPAI = 3;
 
+const jamMasuk = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" });
 const jam = new Intl.DateTimeFormat("id-ID", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" });
 const tahapKini = (p: Pesanan) => p.waktu.findLastIndex((w) => w !== null);
 
@@ -37,7 +43,7 @@ function durasi(detik: number): string {
 function Sisa({ pesanan, kini }: { pesanan: Pesanan; kini: number }) {
   const sampai = pesanan.waktu[SAMPAI];
   if (sampai) return <span className="whitespace-nowrap rounded-full bg-ok-muda px-2.5 py-0.5 font-mono text-sm font-bold text-ok-teks">Total {durasi(Math.max(0, sampai - pesanan.masuk))}</span>;
-  if (pesananOffline(pesanan) || tahapKini(pesanan) >= DIKEMAS) return <span className="whitespace-nowrap rounded-full bg-neutral-100 px-2.5 py-0.5 font-mono text-sm font-bold text-redup">Sudah {durasi(Math.max(0, kini - pesanan.masuk))}</span>;
+  if (pesananOffline(pesanan) || tahapKini(pesanan) >= DIKIRIM) return <span className="whitespace-nowrap rounded-full bg-neutral-100 px-2.5 py-0.5 font-mono text-sm font-bold text-redup">Sudah {durasi(Math.max(0, kini - pesanan.masuk))}</span>;
   const sisa = pesanan.masuk + BATAS_DETIK - kini;
   const lewat = sisa < 0;
   const warna = lewat ? "bg-bahaya-muda text-bahaya-teks" : sisa <= HAMPIR_DETIK ? "bg-waspada-muda text-waspada" : "bg-ok-muda text-ok-teks";
@@ -48,15 +54,15 @@ function Sisa({ pesanan, kini }: { pesanan: Pesanan; kini: number }) {
 function Tahapan({ pesanan }: { pesanan: Pesanan }) {
   const kini = tahapKini(pesanan);
   return (
-    <ol className="isolate mt-3 grid grid-cols-5">
-      {TAHAP.map((nama, i) => {
+    <ol className="isolate mt-3 grid grid-cols-4">
+      {TAHAP.map(({ nama, ikon }, i) => {
         const lewat = i <= kini;
         const waktu = pesanan.waktu[i];
         return (
           <li key={nama} aria-current={i === kini ? "step" : undefined} className="relative flex flex-col items-center px-0.5 text-center text-xs">
-            {i > 0 && <span aria-hidden="true" className={`absolute right-1/2 top-[9px] h-0.5 w-full ${lewat ? "bg-ok" : "bg-garis"}`} />}
-            <span className={`relative z-10 grid size-5 place-items-center rounded-full border-2 ${lewat ? "border-ok bg-ok text-white" : "border-garis-tebal bg-white"} ${i === kini && kini < SAMPAI ? "ring-4 ring-ok-muda" : ""}`}>
-              {lewat && <svg viewBox="0 0 24 24" className="size-3" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10" /></svg>}
+            {i > 0 && <span aria-hidden="true" className={`absolute right-1/2 top-[15px] h-0.5 w-full ${lewat ? "bg-ok" : "bg-garis"}`} />}
+            <span className={`relative z-10 grid size-8 place-items-center rounded-full border-2 ${lewat ? "border-ok bg-ok text-white" : "border-garis-tebal bg-white text-neutral-400"} ${i === kini && kini < SAMPAI ? "ring-4 ring-ok-muda" : ""}`}>
+              <svg viewBox="0 0 24 24" className="size-[18px]" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{ikon}</svg>
             </span>
             <span className={`mt-1.5 leading-tight ${i === kini ? "font-bold text-ok-teks" : lewat ? "" : "text-redup"}`}>{nama}</span>
             <span className="font-mono text-redup">{waktu ? jam.format(waktu * 1000) : "-"}</span>
@@ -64,6 +70,20 @@ function Tahapan({ pesanan }: { pesanan: Pesanan }) {
         );
       })}
     </ol>
+  );
+}
+
+function DaftarBarang({ item }: { item: Pesanan["item"] }) {
+  return (
+    <ul className="mt-2 flex flex-col gap-1 border-t border-garis pt-2">
+      {item.map((i, n) => (
+        <li key={n} className="flex items-baseline gap-2 text-xs">
+          <b className="w-8 flex-none font-mono">{i.qty}x</b>
+          <span className="min-w-0 flex-1 break-words">{i.nama} <span className="font-mono text-redup">{i.sku}</span></span>
+          <span className="flex-none font-mono font-semibold">{i.rak || "-"}</span>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -77,7 +97,7 @@ function Kategori({ judul, pesanan, kini }: { judul: string; pesanan: Pesanan[];
       {pesanan.length === 0 ? (
         <p className="text-sm text-redup">Tidak ada pesanan yang menunggu.</p>
       ) : (
-        <ul className="flex max-h-[420px] flex-col gap-2 overflow-auto" data-lenis-prevent>
+        <ul className="flex max-h-[440px] flex-col gap-2 overflow-auto" data-lenis-prevent>
           {pesanan.map((p) => (
             <li key={p.id} className="rounded-[10px] border border-garis px-3 py-2.5 text-sm">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -85,23 +105,24 @@ function Kategori({ judul, pesanan, kini }: { judul: string; pesanan: Pesanan[];
                 <span className="min-w-0 truncate">{p.konsumen || "-"}</span>
                 <span className="ml-auto"><Sisa pesanan={p} kini={kini} /></span>
               </div>
-              {p.sj && <p className="mt-0.5 truncate text-xs text-redup">{p.sprinter} · {p.sj}</p>}
-              <Tahapan pesanan={p} />
-              <details className="group mt-2">
-                <summary className="inline-flex cursor-pointer list-none items-center gap-1 rounded py-1 text-xs font-semibold text-redup hover:text-teks [&::-webkit-details-marker]:hidden">
-                  {p.item.length} barang
-                  <svg viewBox="0 0 24 24" className="size-3.5 transition-transform duration-150 group-open:rotate-180" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
-                </summary>
-                <ul className="mt-1 flex flex-col gap-1 border-t border-garis pt-2">
-                  {p.item.map((i, n) => (
-                    <li key={n} className="flex items-baseline gap-2 text-xs">
-                      <b className="w-8 flex-none font-mono">{i.qty}x</b>
-                      <span className="min-w-0 flex-1 break-words">{i.nama} <span className="font-mono text-redup">{i.sku}</span></span>
-                      <span className="flex-none font-mono font-semibold">{i.rak || "-"}</span>
-                    </li>
-                  ))}
-                </ul>
-              </details>
+              {pesananOffline(p) ? (
+                <>
+                  <p className="mt-0.5 text-xs text-redup">Masuk {jamMasuk.format(p.masuk * 1000)}</p>
+                  <DaftarBarang item={p.item} />
+                </>
+              ) : (
+                <>
+                  {p.sj && <p className="mt-0.5 truncate text-xs text-redup">{p.sprinter} · {p.sj}</p>}
+                  <Tahapan pesanan={p} />
+                  <details className="group mt-2">
+                    <summary className="inline-flex cursor-pointer list-none items-center gap-1 rounded py-1 text-xs font-semibold text-redup hover:text-teks [&::-webkit-details-marker]:hidden">
+                      {p.item.length} barang
+                      <svg viewBox="0 0 24 24" className="size-3.5 transition-transform duration-150 group-open:rotate-180" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+                    </summary>
+                    <DaftarBarang item={p.item} />
+                  </details>
+                </>
+              )}
             </li>
           ))}
         </ul>
@@ -136,13 +157,13 @@ export function MenungguPengambilan() {
   const kini = detik + (data?.selisih ?? 0);
 
   return (
-    <Panel judul="Menunggu pengambilan" keterangan="Proses dari Ginee, sampai toko dari spreadsheet. Ambil sendiri dibatasi 13 menit sampai dikemas, Offline tanpa batas waktu.">
+    <Panel judul="Menunggu pengambilan" keterangan="Proses dari Ginee, sampai toko dari spreadsheet. Ambil Di Toko dibatasi 13 menit sampai dikirim, Ambil Sendiri tanpa batas waktu.">
       {galat && <p role="alert" className="mb-2 text-sm font-medium text-bahaya-teks">{galat}</p>}
       {!data && !galat && <p className="text-sm text-redup">Mengambil data dari Ginee...</p>}
       {data && (
         <div className="grid grid-cols-1 gap-x-4 gap-y-5 lg:grid-cols-2">
-          <Kategori judul="Ambil sendiri" pesanan={urut.filter((p) => !pesananOffline(p))} kini={kini} />
-          <Kategori judul="Offline" pesanan={urut.filter(pesananOffline)} kini={kini} />
+          <Kategori judul="Ambil Di Toko" pesanan={urut.filter((p) => !pesananOffline(p))} kini={kini} />
+          <Kategori judul="Ambil Sendiri" pesanan={urut.filter(pesananOffline)} kini={kini} />
         </div>
       )}
     </Panel>

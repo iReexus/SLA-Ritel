@@ -421,14 +421,14 @@ let pesananDiumpan = 0;
 
 export function amatiPengambilan(pesanan: PesananMasuk[]) {
   pesananDiumpan = Date.now();
-  const baru = pesanan.filter((p) => !p.waktu[2] && !p.waktu[3] && !pesananTercatat.has(p.id));
+  const baru = pesanan.filter((p) => !p.waktu[2] && !pesananTercatat.has(p.id));
   baru.forEach((p) => pesananTercatat.add(p.id));
   const pertama = !pesananSiap;
   pesananSiap = true;
   if (pertama || !aktif) return;
   const bunyi = baru.filter((p) => klaim(p.id, "pesanan"));
   kabariPesanan(bunyi.filter((p) => !pesananOffline(p)), "Ada pesanan masuk", "pesanan-masuk");
-  kabariPesanan(bunyi.filter(pesananOffline), "Ada pesanan offline masuk", "pesanan-offline");
+  kabariPesanan(bunyi.filter(pesananOffline), "Ada pesanan ambil sendiri masuk", "pesanan-offline");
 }
 
 /**

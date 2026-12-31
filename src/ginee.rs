@@ -50,7 +50,7 @@ pub struct Pengambilan {
     konsumen: String,
     metode: String,
     masuk: f64,
-    waktu: [Option<f64>; 5],
+    waktu: [Option<f64>; 4],
     sj: String,
     sprinter: String,
     item: Vec<Item>,
@@ -159,6 +159,7 @@ fn susun_pengambilan(rekaman: &[Value], surat: &[SuratJalan], kini: f64) -> Vec<
     rekaman
         .iter()
         .filter(|r| r["outboundBillStatus"] != "cancel_ship")
+        .filter(|r| teks(&r["logisticName"]) != METODE_AMBIL[1] || !["wait_ship", "completed_ship"].iter().any(|s| r["outboundBillStatus"] == *s))
         .filter_map(|r| {
             let masuk = angka(&r["createTime"])?;
             let order = normal_order(&teks(&r["channelOrderNo"]));
@@ -176,7 +177,7 @@ fn susun_pengambilan(rekaman: &[Value], surat: &[SuratJalan], kini: f64) -> Vec<
                 konsumen: teks(&r["recipient"]),
                 metode: teks(&r["logisticName"]),
                 masuk,
-                waktu: [Some(masuk), angka(&r["startPickingTime"]), angka(&r["packageTime"]), keluar, sampai],
+                waktu: [Some(masuk), angka(&r["startPickingTime"]), keluar, sampai],
                 sj: s.map(|s| s.sj.clone()).unwrap_or_default(),
                 sprinter: s.map(|s| s.sprinter.clone()).unwrap_or_default(),
                 item: item_dari(r),
@@ -366,7 +367,7 @@ mod uji {
         let rekaman = |order: &str, status: &str, menit_lalu: f64, keluar: bool| {
             let masuk = kini - menit_lalu * 60.0;
             json!({ "outboundBillNo": order, "channelOrderNo": order, "recipient": "Budi", "outboundBillStatus": status, "createTime": masuk,
-                "startPickingTime": masuk + 60.0, "packageTime": null, "outboundTime": if keluar { json!(masuk + 300.0) } else { Value::Null },
+                "startPickingTime": masuk + 60.0, "outboundTime": if keluar { json!(masuk + 300.0) } else { Value::Null },
                 "detailList": [{ "itemSku": "A1", "itemName": "Busi", "requestNum": 2.0, "inventoryDTOList": [{ "shelfName": "R1" }] }] })
         };
         let baris = |sj: &str, orders: &str, tiba: &str, dibuat: &str| [sj, "2026-12-31", "10:05:00", "BUDI", orders, "1", "", tiba, "", dibuat].map(String::from).to_vec();
@@ -395,7 +396,15 @@ mod uji {
         assert_eq!(hasil.iter().map(|p| p.order.as_str()).collect::<Vec<_>>(), ["101", "102", "103", "104", "106", "109"]);
         assert_eq!((hasil[0].item[0].sku.as_str(), hasil[0].item[0].qty, hasil[0].item[0].rak.as_str()), ("A1", 2.0, "R1"));
         let menit = hasil[2].waktu.map(|w| w.map(|w| ((w - hasil[2].masuk) / 60.0).round() as i64));
-        assert_eq!((hasil[2].sj.as_str(), hasil[2].sprinter.as_str(), menit), ("SJ-BARU", "BUDI", [Some(0), Some(1), None, Some(5), Some(20)]));
+        assert_eq!((hasil[2].sj.as_str(), hasil[2].sprinter.as_str(), menit), ("SJ-BARU", "BUDI", [Some(0), Some(1), Some(5), Some(20)]));
+
+        let sendiri = |order: &str, status: &str| {
+            let mut r = rekaman(order, status, 5.0, false);
+            r["logisticName"] = json!(METODE_AMBIL[1]);
+            r
+        };
+        let hasil = susun_pengambilan(&[sendiri("201", "picking"), sendiri("202", "wait_ship"), sendiri("203", "completed_ship")], &surat, kini);
+        assert_eq!(hasil.iter().map(|p| p.order.as_str()).collect::<Vec<_>>(), ["201"]);
     }
 
     #[test]
