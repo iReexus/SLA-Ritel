@@ -161,7 +161,7 @@ fn susun_pengambilan(rekaman: &[Value], surat: &[SuratJalan], kini: f64) -> Vec<
         .filter(|r| r["outboundBillStatus"] != "cancel_ship")
         .filter(|r| teks(&r["logisticName"]) != METODE_AMBIL[1] || !["wait_ship", "completed_ship"].iter().any(|s| r["outboundBillStatus"] == *s))
         .filter_map(|r| {
-            let masuk = angka(&r["createTime"])?;
+            let masuk = angka(&r["createTime"])?.floor();
             let order = normal_order(&teks(&r["channelOrderNo"]));
             let s = sj_order.get(order.as_str());
             let jam_sj = |jam: fn(&SuratJalan) -> &str| s.and_then(|s| epoch_wib(&s.tanggal, jam(s)));
@@ -279,7 +279,7 @@ pub async fn cari(token: &str, orders: &[String]) -> Result<HashMap<String, Info
             let r = &daftar[0];
             let riwayat = log.get(&teks(&r["wmsOrderNo"])).map(Vec::as_slice).unwrap_or_default();
             let cari_log = |awalan: &str| riwayat.iter().filter(|h| teks(&h["operationLog"]).starts_with(awalan)).min_by(|a, b| angka(&a["operatingTime"]).partial_cmp(&angka(&b["operatingTime"])).unwrap_or(std::cmp::Ordering::Equal));
-            let masuk = cari_log("Buat Pesanan").and_then(|h| angka(&h["operatingTime"])).or_else(|| angka(&r["createTime"]));
+            let masuk = angka(&r["createTime"]).or_else(|| cari_log("Buat Pesanan").and_then(|h| angka(&h["operatingTime"])));
             let selesai = riwayat.iter().find(|h| teks(&h["operationLog"]).contains("Pengepakan selesai")).and_then(|h| angka(&h["operatingTime"])).or_else(|| angka(&r["packageTime"]));
             let item = daftar.iter().flat_map(item_dari).collect();
             let info = InfoGinee {

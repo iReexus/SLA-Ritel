@@ -73,9 +73,9 @@ export function angka(teks: string | undefined): number | null {
   const t = (teks ?? "").trim();
   if (!t || t === "-") return null;
   if (t.includes(":")) {
-    const p = t.split(":").map(Number);
+    const p = t.replace("-", "").split(":").map(Number);
     if (p.some(Number.isNaN)) return null;
-    return p.length === 3 ? p[0] * 60 + p[1] + p[2] / 60 : p[0] + p[1] / 60;
+    return (t.startsWith("-") ? -1 : 1) * (p.length === 3 ? p[0] * 60 + p[1] + p[2] / 60 : p[0] + p[1] / 60);
   }
   const n = Number(t.includes(",") ? t.replace(/\./g, "").replace(",", ".") : t);
   return Number.isFinite(n) ? n : null;
