@@ -1,10 +1,12 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { api } from "../lib/api";
 import { segarkanData } from "../lib/data";
 import { useGulirHalus } from "../lib/gerak";
 import { izinNotif, matikanNotif, nyalakanNotif, sudahDiklik, tesNotif, tutupKotak, useKotakNotif, useNotifAktif, usePantauSampai } from "../lib/notif";
 import type { Pengguna } from "../lib/tipe";
+import { JagaGalat } from "./JagaGalat";
+import { Pemuat } from "./ui";
 
 const MENU = [
   { ke: "/ringkasan", label: "Ringkasan" },
@@ -81,7 +83,7 @@ export function Layout({ pengguna }: { pengguna: Pengguna }) {
   return (
     <div className="min-h-dvh">
       <div ref={progres} className="fixed inset-x-0 top-0 z-50 h-0.5 origin-left scale-x-0 bg-merek" aria-hidden="true" />
-      <header className="sticky top-0 z-40 border-b border-garis bg-white/95 backdrop-blur">
+      <header className="sticky top-0 z-40 border-b border-garis bg-white">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-4 gap-y-2 px-4 pt-3 sm:px-6">
           <img src="/logo.png" alt="Logo CRA" width={40} height={40} className="size-10" />
           <div className="mr-auto min-w-0 leading-tight">
@@ -141,7 +143,11 @@ export function Layout({ pengguna }: { pengguna: Pengguna }) {
             Suara notifikasi belum aktif. Klik di mana saja di halaman ini sekali (Chrome memblokir suara sampai halaman diklik setelah dimuat ulang).
           </p>
         )}
-        <Outlet />
+        <JagaGalat key={pathname}>
+          <Suspense fallback={<Pemuat teks="Memuat halaman..." />}>
+            <Outlet />
+          </Suspense>
+        </JagaGalat>
       </main>
       {kotakNotif.length > 0 && (
         <div role="status" aria-live="polite" className="fixed bottom-4 right-4 z-50 flex w-[min(360px,calc(100vw-2rem))] flex-col gap-2">

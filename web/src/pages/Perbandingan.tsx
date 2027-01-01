@@ -78,7 +78,7 @@ export default function Perbandingan() {
         <Panel judul="Grup B">{b.periode && <PilihPeriode periode={b.periode} onUbah={b.setPeriode} daftar={b.daftar} mode={[...MODE_BANDING]} />}</Panel>
       </div>
       <Panel judul="Ambang" ><IsianAmbang {...ambang} /></Panel>
-      <Status memuat={a.memuat || b.memuat} galat={a.galat || b.galat} kosong={false} />
+      <Status memuat={a.memuat || b.memuat} galat={a.galat || b.galat} basi={a.basi || b.basi} kosong={false} />
       {siap && (
         <>
           <Panel judul="Ringkasan perbandingan" keterangan="Selisih dihitung B dikurangi A. Hijau berarti membaik.">

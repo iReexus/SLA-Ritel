@@ -21,6 +21,7 @@ export interface InfoBulan {
 const EVENT_SEGAR = "sla-segar";
 let janjiBulan: Promise<InfoBulan[]> | null = null;
 const janjiData = new Map<string, Promise<Rekaman[]>>();
+const dataLama = new Map<string, { sidik: string; rekaman: Rekaman[] }>();
 
 const UMUR_DATA = 60000;
 let terakhirSegar = Date.now();
@@ -53,8 +54,13 @@ function ambilData(bulan: string): Promise<Rekaman[]> {
     janji = api
       .ambil<{ header: string[]; baris: string[][] }>(`/api/sla?bulan=${encodeURIComponent(bulan)}`)
       .then(({ header, baris }) => {
+        const sidik = JSON.stringify([header, baris]);
+        const lama = dataLama.get(bulan);
+        if (lama?.sidik === sidik) return lama.rekaman;
         const peta = petaKolom(header);
-        return baris.map((b) => ubahBaris(b, peta));
+        const rekaman = baris.map((b) => ubahBaris(b, peta));
+        dataLama.set(bulan, { sidik, rekaman });
+        return rekaman;
       })
       .catch((e: unknown) => {
         janjiData.delete(bulan);
@@ -82,7 +88,7 @@ export function useDaftarBulan() {
   useEffect(() => {
     let hidup = true;
     ambilBulan()
-      .then((d) => hidup && (setDaftar(d), setGalat("")))
+      .then((d) => hidup && (setDaftar((lama) => (JSON.stringify(lama) === JSON.stringify(d) ? lama : d)), setGalat("")))
       .catch((e: unknown) => hidup && setGalat(e instanceof Error ? e.message : "Gagal memuat daftar bulan"));
     return () => {
       hidup = false;
@@ -146,36 +152,47 @@ export function usePeriode(kunci: string) {
   return { periode, setPeriode, daftar };
 }
 
+const KOSONG: Rekaman[] = [];
+
 export function useRekaman(bulan: string[]) {
   const versi = useVersi();
   const kunci = bulan.join(",");
-  const [hasil, setHasil] = useState<{ kunci: string; data: Rekaman[] } | null>(null);
-  const [galat, setGalat] = useState("");
+  const [hasil, setHasil] = useState<{ kunci: string; bagian: Rekaman[][]; data: Rekaman[] } | null>(null);
+  const [gagal, setGagal] = useState<{ kunci: string; pesan: string } | null>(null);
   useEffect(() => {
     let hidup = true;
-    setGalat("");
     Promise.all(kunci ? kunci.split(",").map(ambilData) : [])
-      .then((bagian) => hidup && setHasil({ kunci, data: bagian.flat().filter((r) => r.valid) }))
-      .catch((e: unknown) => hidup && setGalat(e instanceof Error ? e.message : "Gagal memuat data"));
+      .then((bagian) => {
+        if (!hidup) return;
+        setGagal(null);
+        setHasil((lama) =>
+          lama?.kunci === kunci && lama.bagian.length === bagian.length && lama.bagian.every((b, i) => b === bagian[i])
+            ? lama
+            : { kunci, bagian, data: bagian.flat().filter((r) => r.valid) }
+        );
+      })
+      .catch((e: unknown) => hidup && setGagal({ kunci, pesan: e instanceof Error ? e.message : "Gagal memuat data" }));
     return () => {
       hidup = false;
     };
   }, [kunci, versi]);
-  const memuat = !galat && hasil?.kunci !== kunci;
-  return { rekaman: hasil?.data ?? [], memuat, galat };
+  const ada = hasil?.kunci === kunci;
+  const pesan = gagal?.kunci === kunci ? gagal.pesan : "";
+  const galat = ada ? "" : pesan;
+  return { rekaman: hasil?.data ?? KOSONG, memuat: !galat && !ada, galat, basi: ada ? pesan : "" };
 }
 
 export function useDataPeriode(kunci: string) {
   const { periode, setPeriode, daftar } = usePeriode(kunci);
   const tersedia = useMemo(() => (daftar ?? []).map((d) => d.bulan), [daftar]);
   const bulan = useMemo(() => (periode ? bulanPeriode(periode, tersedia) : []), [periode, tersedia]);
-  const { rekaman, memuat, galat } = useRekaman(bulan);
+  const { rekaman, memuat, galat, basi } = useRekaman(bulan);
   const data = useMemo(() => {
     if (!periode) return [];
     const cocok = saringan(periode);
     return rekaman.filter((r) => cocok(r.tanggal));
   }, [rekaman, periode]);
-  return { periode, setPeriode, daftar, data, rekaman, memuat: memuat || !periode, galat };
+  return { periode, setPeriode, daftar, data, rekaman, memuat: memuat || !periode, galat, basi };
 }
 
 export function useSimpan<T>(kunci: string, awal: T) {

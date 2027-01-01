@@ -10,6 +10,8 @@ use crate::waktu::epoch;
 const SCOPE: &str = "https://www.googleapis.com/auth/spreadsheets";
 const BASE: &str = "https://sheets.googleapis.com/v4/spreadsheets";
 
+const BATAS_BACA: Duration = Duration::from_secs(20);
+
 #[derive(Deserialize)]
 struct Akun {
     client_email: String,
@@ -109,12 +111,23 @@ impl Sheets {
     async fn panggil(&self, path: &str, method: reqwest::Method, body: Option<Value>) -> Result<Value, String> {
         let url = format!("{BASE}/{}{path}", self.spreadsheet_id);
         for percobaan in 1..=5u32 {
+            let baca = method == reqwest::Method::GET;
             let token = self.ambil_token().await?;
             let mut permintaan = self.http.request(method.clone(), &url).bearer_auth(token);
+            if baca {
+                permintaan = permintaan.timeout(BATAS_BACA);
+            }
             if let Some(b) = &body {
                 permintaan = permintaan.json(b);
             }
-            let balasan = permintaan.send().await.map_err(|e| e.to_string())?;
+            let balasan = match permintaan.send().await {
+                Ok(b) => b,
+                Err(e) if baca && percobaan < 2 => {
+                    tracing::warn!("baca Sheets gagal, diulang: {}", e.without_url());
+                    continue;
+                }
+                Err(e) => return Err(e.to_string()),
+            };
             let status = balasan.status();
             if (status.as_u16() == 429 || status.is_server_error()) && percobaan < 5 {
                 tokio::time::sleep(Duration::from_millis(500 * 2u64.pow(percobaan))).await;

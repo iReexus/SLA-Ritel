@@ -40,6 +40,7 @@ pub type PetaSistem = HashMap<String, (usize, String)>;
 /// halaman Input Order polling tiap beberapa detik; cache ini membuat semua
 /// polling di satu instance cukup 1 request baca ke Google Sheets per 4 detik.
 const UMUR_PAPAN: Duration = Duration::from_secs(4);
+const UMUR_CADANGAN: Duration = Duration::from_secs(600);
 
 /// Potret tab kecil yang sering dibaca bersama, diambil dengan satu batchGet.
 pub struct Papan {
@@ -135,7 +136,18 @@ impl Gudang {
         {
             return Ok(tabel.clone());
         }
-        let tabel = Arc::new(self.sheets.get(a1).await?);
+        let tabel = match self.sheets.get(a1).await {
+            Ok(t) => Arc::new(t),
+            Err(e) => {
+                if let Some((waktu, tabel)) = isi.as_ref()
+                    && waktu.elapsed() < UMUR_CADANGAN
+                {
+                    tracing::warn!("gagal membaca {a1}, memakai data sebelumnya: {e}");
+                    return Ok(tabel.clone());
+                }
+                return Err(e.into());
+            }
+        };
         *isi = Some((Instant::now(), tabel.clone()));
         Ok(tabel)
     }

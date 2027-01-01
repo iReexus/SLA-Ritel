@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { api } from "../lib/api";
 import { amatiPengambilan, pesananOffline } from "../lib/notif";
 import { useSegarOtomatis } from "../lib/segar";
@@ -39,7 +39,10 @@ function durasi(detik: number): string {
   return `${String(menit).padStart(2, "0")}:${String(Math.floor(detik % 60)).padStart(2, "0")}`;
 }
 
-function Sisa({ pesanan, kini }: { pesanan: Pesanan; kini: number }) {
+const Kini = createContext(0);
+
+function Sisa({ pesanan }: { pesanan: Pesanan }) {
+  const kini = useContext(Kini);
   const sampai = pesanan.waktu[SAMPAI];
   if (sampai) return <span className={`whitespace-nowrap rounded-full px-2.5 py-0.5 font-mono text-sm font-bold ${sampai - pesanan.masuk > BATAS_DETIK ? "bg-bahaya-muda text-bahaya-teks" : "bg-ok-muda text-ok-teks"}`}>Total {durasi(Math.max(0, sampai - pesanan.masuk))}</span>;
   if (pesananOffline(pesanan)) return <span className="whitespace-nowrap rounded-full bg-neutral-100 px-2.5 py-0.5 font-mono text-sm font-bold text-redup">Sudah {durasi(Math.max(0, kini - pesanan.masuk))}</span>;
@@ -86,7 +89,7 @@ function DaftarBarang({ item }: { item: Pesanan["item"] }) {
   );
 }
 
-function Kategori({ judul, pesanan, kini }: { judul: string; pesanan: Pesanan[]; kini: number }) {
+function Kategori({ judul, pesanan }: { judul: string; pesanan: Pesanan[] }) {
   return (
     <section>
       <h3 className="mb-2 flex flex-wrap items-baseline gap-x-2 text-sm font-semibold">
@@ -102,7 +105,7 @@ function Kategori({ judul, pesanan, kini }: { judul: string; pesanan: Pesanan[];
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <b className="font-mono">{p.order}</b>
                 <span className="min-w-0 truncate">{p.konsumen || "-"}</span>
-                <span className="ml-auto"><Sisa pesanan={p} kini={kini} /></span>
+                <span className="ml-auto"><Sisa pesanan={p} /></span>
               </div>
               {pesananOffline(p) ? (
                 <>
@@ -152,19 +155,23 @@ export function MenungguPengambilan() {
     return () => clearInterval(t);
   }, []);
 
-  const urut = useMemo(() => [...(data?.pesanan ?? [])].sort((a, b) => tahapKini(a) - tahapKini(b) || a.masuk - b.masuk), [data]);
+  const pesanan = data?.pesanan;
+  const daftar = useMemo(() => {
+    const urut = [...(pesanan ?? [])].sort((a, b) => tahapKini(a) - tahapKini(b) || a.masuk - b.masuk);
+    return (
+      <div className="grid grid-cols-1 gap-x-4 gap-y-5 lg:grid-cols-2">
+        <Kategori judul="Ambil Di Toko" pesanan={urut.filter((p) => !pesananOffline(p))} />
+        <Kategori judul="Ambil Sendiri" pesanan={urut.filter(pesananOffline)} />
+      </div>
+    );
+  }, [pesanan]);
   const kini = detik + (data?.selisih ?? 0);
 
   return (
     <Panel judul="Menunggu pengambilan" keterangan="Proses dari Ginee, sampai toko dari spreadsheet. Ambil Di Toko dibatasi 13 menit sejak masuk sampai toko, Ambil Sendiri tanpa batas waktu.">
       {galat && <p role="alert" className="mb-2 text-sm font-medium text-bahaya-teks">{galat}</p>}
       {!data && !galat && <p className="text-sm text-redup">Mengambil data dari Ginee...</p>}
-      {data && (
-        <div className="grid grid-cols-1 gap-x-4 gap-y-5 lg:grid-cols-2">
-          <Kategori judul="Ambil Di Toko" pesanan={urut.filter((p) => !pesananOffline(p))} kini={kini} />
-          <Kategori judul="Ambil Sendiri" pesanan={urut.filter(pesananOffline)} kini={kini} />
-        </div>
-      )}
+      {data && <Kini.Provider value={kini}>{daftar}</Kini.Provider>}
     </Panel>
   );
 }

@@ -26,7 +26,7 @@ function PilihOrang({ daftar, nilai, onUbah, label }: { daftar: string[]; nilai:
 }
 
 export function KinerjaPicker() {
-  const { periode, setPeriode, daftar, data, memuat, galat } = useDataPeriode("picker");
+  const { periode, setPeriode, daftar, data, memuat, galat, basi } = useDataPeriode("picker");
   const [picker, setPicker] = useState("");
   const [skala, setSkala] = useState<Skala>("hari");
   const valid = useMemo(() => data.filter((r) => r.valid && r.picker !== "-"), [data]);
@@ -64,7 +64,7 @@ export function KinerjaPicker() {
       <Panel judul="Periode" kanan={<PilihOrang label="Picker" daftar={semuaPicker} nilai={picker} onUbah={setPicker} />}>
         {periode && <PilihPeriode periode={periode} onUbah={setPeriode} daftar={daftar} />}
       </Panel>
-      <Status memuat={memuat} galat={galat} kosong={!valid.length} />
+      <Status memuat={memuat} galat={galat} basi={basi} kosong={!valid.length} />
       {!memuat && !galat && valid.length > 0 && (
         <>
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
@@ -127,7 +127,7 @@ function barisSprinter(isi: Rekaman[], batas: number) {
 }
 
 export function KinerjaSprinter() {
-  const { periode, setPeriode, daftar, data, memuat, galat } = useDataPeriode("kinerja-sprinter");
+  const { periode, setPeriode, daftar, data, memuat, galat, basi } = useDataPeriode("kinerja-sprinter");
   const { batas } = useAmbang();
   const [sprinter, setSprinter] = useState("");
   const [skala, setSkala] = useState<Skala>("hari");
@@ -143,7 +143,7 @@ export function KinerjaSprinter() {
       <Panel judul="Periode" kanan={<PilihOrang label="Sprinter" daftar={semua} nilai={sprinter} onUbah={setSprinter} />}>
         {periode && <PilihPeriode periode={periode} onUbah={setPeriode} daftar={daftar} />}
       </Panel>
-      <Status memuat={memuat} galat={galat} kosong={!valid.length} />
+      <Status memuat={memuat} galat={galat} basi={basi} kosong={!valid.length} />
       {!memuat && !galat && valid.length > 0 && (
         <>
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4">

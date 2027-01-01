@@ -8,7 +8,7 @@ import { perBulan, perHari, perJam, perTipe, tahapPerJam } from "../lib/hitung";
 import { angkaDari, binTelat, fmtAngka, fmtMenit, fmtPersen, lulus, rata, ringkas } from "../lib/sla";
 
 export default function Ringkasan() {
-  const { periode, setPeriode, daftar, data, rekaman, memuat, galat } = useDataPeriode("ringkasan");
+  const { periode, setPeriode, daftar, data, rekaman, memuat, galat, basi } = useDataPeriode("ringkasan");
   const ambang = useAmbang();
   const { batas, target } = ambang;
   const [binAktif, setBinAktif] = useState<{ bawah: number; atas: number; label: string } | null>(null);
@@ -33,7 +33,7 @@ export default function Ringkasan() {
       <Panel judul="Periode" kanan={<IsianAmbang {...ambang} />}>
         {periode && <PilihPeriode periode={periode} onUbah={setPeriode} daftar={daftar} />}
       </Panel>
-      <Status memuat={memuat} galat={galat} kosong={!data.length} />
+      <Status memuat={memuat} galat={galat} basi={basi} kosong={!data.length} />
       {!memuat && !galat && data.length > 0 && (
         <>
           <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
@@ -199,7 +199,7 @@ export default function Ringkasan() {
             <GrafikPersen data={tren} target={target} lebar={Math.max(560, tren.length * 64)} />
           </Panel>
           <div ref={tabelRef} className="scroll-mt-32">
-            <TabelOrder data={data} semua={rekaman} batas={batas} saringTelat={binAktif} />
+            <TabelOrder data={data} semua={rekaman} batas={batas} saringTelat={binAktif} periode={periode} />
           </div>
         </>
       )}

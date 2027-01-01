@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
+import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
 import { flushSync } from "react-dom";
 import { Panel } from "../components/Bagian";
 import { MenungguPengambilan } from "../components/Pengambilan";
@@ -163,13 +163,15 @@ function rapikanEkor(rows: BarisOrder[]): BarisOrder[] {
   return hasil;
 }
 
-function useJam() {
-  const [jam, setJam] = useState(() => new Date());
+const jamKini = () => new Date().toLocaleTimeString("id-ID", { hour12: false, timeZone: "Asia/Jakarta" }).replace(/\./g, ":");
+
+function JamSekarang() {
+  const [jam, setJam] = useState(jamKini);
   useEffect(() => {
-    const t = setInterval(() => setJam(new Date()), 1000);
+    const t = setInterval(() => setJam(jamKini()), 1000);
     return () => clearInterval(t);
   }, []);
-  return jam.toLocaleTimeString("id-ID", { hour12: false, timeZone: "Asia/Jakarta" }).replace(/\./g, ":");
+  return <input className={`${kontrol} bg-neutral-50 font-mono`} value={jam} readOnly tabIndex={-1} />;
 }
 
 function LencanaStatus({ status }: { status: string }) {
@@ -442,6 +444,38 @@ function PickerPerNopes({ idAwal, judul, orders, daftar, bawaan, onBawaan, per, 
   );
 }
 
+const TabelRiwayat = memo(function TabelRiwayat({ riwayat, onEdit, onCetak }: { riwayat: SuratJalan[]; onEdit: (s: SuratJalan) => void; onCetak: (sj: string) => void }) {
+  return (
+    <div className="max-h-[560px] overflow-auto" data-lenis-prevent>
+      <table className="w-full min-w-[960px] text-sm">
+        <thead className="sticky top-0 bg-white text-left text-xs uppercase tracking-wide text-redup">
+          <tr><th className="py-2 pr-4 whitespace-nowrap">Surat jalan</th><th className="py-2 pr-4 whitespace-nowrap">Tanggal</th><th className="py-2 pr-4 whitespace-nowrap">Sprinter</th><th className="py-2 pr-4 whitespace-nowrap">Nomor pesanan</th><th className="py-2 pr-4 whitespace-nowrap">Keluar</th><th className="py-2 pr-4 whitespace-nowrap">Sampai toko</th><th className="py-2 pr-4 whitespace-nowrap">Sampai gudang</th><th className="py-2 pr-4 whitespace-nowrap">Status</th><th className="py-2" /></tr>
+        </thead>
+        <tbody>
+          {riwayat.map((s) => (
+            <tr key={s.sj} className="border-t border-garis align-middle">
+              <td className="py-2 pr-4 whitespace-nowrap font-mono font-semibold">{s.sj}</td>
+              <td className="py-2 pr-4 whitespace-nowrap">{labelTanggal(s.tanggal)}</td>
+              <td className="py-2 pr-4 whitespace-nowrap">{s.sprinter}</td>
+              <td className="py-2 pr-4"><span className="font-semibold">{s.jumlah} order</span><span className="block max-w-[260px] truncate font-mono text-xs text-redup" title={s.orders.join(", ")}>{s.orders.join(", ")}</span></td>
+              <td className="py-2 pr-4 whitespace-nowrap font-mono">{s.keluar || "-"}</td>
+              <td className="py-2 pr-4 whitespace-nowrap font-mono">{s.tiba || "-"}</td>
+              <td className="py-2 pr-4 whitespace-nowrap font-mono">{s.kembali || "-"}</td>
+              <td className="py-2 pr-4 whitespace-nowrap"><LencanaStatus status={s.status} /></td>
+              <td className="py-2 text-right whitespace-nowrap">
+                <button type="button" className="mr-2 min-h-9 cursor-pointer rounded-lg border border-garis-tebal px-3 text-xs font-semibold hover:bg-neutral-100" onClick={() => onEdit(s)}>Edit</button>
+                <button type="button" className="min-h-9 cursor-pointer rounded-lg border border-garis-tebal px-3 text-xs font-semibold hover:bg-neutral-100" onClick={() => onCetak(s.sj)}>Cetak</button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+});
+
+const ambilDetail = (sj: string) => api.ambil<DetailSj>(`/api/admin/sj/${encodeURIComponent(sj)}`);
+
 export default function InputOrder() {
   const [data, setData] = useState<Ringkas | null>(null);
   const [galat, setGalat] = useState("");
@@ -466,7 +500,6 @@ export default function InputOrder() {
   const [cari, setCari] = useState("");
   const [edit, setEdit] = useState<SuratJalan | null>(null);
   const [daftarPicker, setDaftarPicker] = useState<string[]>([]);
-  const jam = useJam();
   const baru = useRef(new Map<string, { surat: SuratJalan; sampai: number }>());
 
   const muat = useCallback(async () => {
@@ -569,8 +602,6 @@ export default function InputOrder() {
   const tungguNama = !!pratinjau && ambilGinee === pratinjau.surat.sj && pratinjau.item.some((i) => !i.konsumen);
   const labelCetak = menyimpanSj ? "Menyimpan surat jalan..." : tungguNama ? "Mengambil nama konsumen..." : "Cetak 2 rangkap";
 
-  const ambilDetail = (sj: string) => api.ambil<DetailSj>(`/api/admin/sj/${encodeURIComponent(sj)}`);
-
   const cetakSekarang = (detail: DetailSj) => {
     flushSync(() => {
       setPratinjau(null);
@@ -586,7 +617,7 @@ export default function InputOrder() {
     // Buka pratinjau langsung dari isian form supaya tidak menunggu server.
     setMenyimpanSj(true);
     setPratinjau({
-      surat: { sj: sjBerikut, tanggal, keluar: jam, sprinter, orders: unik, jumlah: unik.length, status: "", tiba: "", kembali: "", dibuat: "" },
+      surat: { sj: sjBerikut, tanggal, keluar: jamKini(), sprinter, orders: unik, jumlah: unik.length, status: "", tiba: "", kembali: "", dibuat: "" },
       item: unik.map((o) => ({ order: o, konsumen: namaKonsumen[o] ?? "", qty: "" })),
     });
     try {
@@ -628,13 +659,13 @@ export default function InputOrder() {
     }
   };
 
-  const bukaUlang = async (sj: string) => {
+  const bukaUlang = useCallback(async (sj: string) => {
     try {
       setPratinjau(await ambilDetail(sj));
     } catch (e) {
       setHasil({ jenis: "err", teks: e instanceof Error ? e.message : "Gagal memuat surat jalan" });
     }
-  };
+  }, []);
 
 
   const riwayat = useMemo(() => {
@@ -664,7 +695,7 @@ export default function InputOrder() {
             </label>
             <label className="flex flex-col gap-1.5 text-sm font-semibold text-redup">
               Jam sekarang
-              <input className={`${kontrol} bg-neutral-50 font-mono`} value={jam} readOnly tabIndex={-1} />
+              <JamSekarang />
             </label>
           </div>
           <div className="mt-4">
@@ -788,31 +819,7 @@ export default function InputOrder() {
 
       <div className="lg:col-span-2">
         <Panel judul="Riwayat surat jalan" keterangan="150 terakhir" kanan={<input type="search" value={cari} onChange={(e) => setCari(e.target.value)} placeholder="Cari SJ, sprinter, pesanan" aria-label="Cari riwayat" className="min-h-10 w-64 rounded-[10px] border border-garis-tebal px-3 text-sm" />}>
-          <div className="max-h-[560px] overflow-auto" data-lenis-prevent>
-            <table className="w-full min-w-[960px] text-sm">
-              <thead className="sticky top-0 bg-white text-left text-xs uppercase tracking-wide text-redup">
-                <tr><th className="py-2 pr-4 whitespace-nowrap">Surat jalan</th><th className="py-2 pr-4 whitespace-nowrap">Tanggal</th><th className="py-2 pr-4 whitespace-nowrap">Sprinter</th><th className="py-2 pr-4 whitespace-nowrap">Nomor pesanan</th><th className="py-2 pr-4 whitespace-nowrap">Keluar</th><th className="py-2 pr-4 whitespace-nowrap">Sampai toko</th><th className="py-2 pr-4 whitespace-nowrap">Sampai gudang</th><th className="py-2 pr-4 whitespace-nowrap">Status</th><th className="py-2" /></tr>
-              </thead>
-              <tbody>
-                {riwayat.map((s) => (
-                  <tr key={s.sj} className="border-t border-garis align-middle">
-                    <td className="py-2 pr-4 whitespace-nowrap font-mono font-semibold">{s.sj}</td>
-                    <td className="py-2 pr-4 whitespace-nowrap">{labelTanggal(s.tanggal)}</td>
-                    <td className="py-2 pr-4 whitespace-nowrap">{s.sprinter}</td>
-                    <td className="py-2 pr-4"><span className="font-semibold">{s.jumlah} order</span><span className="block max-w-[260px] truncate font-mono text-xs text-redup" title={s.orders.join(", ")}>{s.orders.join(", ")}</span></td>
-                    <td className="py-2 pr-4 whitespace-nowrap font-mono">{s.keluar || "-"}</td>
-                    <td className="py-2 pr-4 whitespace-nowrap font-mono">{s.tiba || "-"}</td>
-                    <td className="py-2 pr-4 whitespace-nowrap font-mono">{s.kembali || "-"}</td>
-                    <td className="py-2 pr-4 whitespace-nowrap"><LencanaStatus status={s.status} /></td>
-                    <td className="py-2 text-right whitespace-nowrap">
-                      <button type="button" className="mr-2 min-h-9 cursor-pointer rounded-lg border border-garis-tebal px-3 text-xs font-semibold hover:bg-neutral-100" onClick={() => setEdit(s)}>Edit</button>
-                      <button type="button" className="min-h-9 cursor-pointer rounded-lg border border-garis-tebal px-3 text-xs font-semibold hover:bg-neutral-100" onClick={() => bukaUlang(s.sj)}>Cetak</button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <TabelRiwayat riwayat={riwayat} onEdit={setEdit} onCetak={bukaUlang} />
         </Panel>
       </div>
 

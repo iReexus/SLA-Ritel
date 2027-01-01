@@ -76,11 +76,11 @@ const KOLOM: { k: KunciUrut; label: string; angka?: boolean }[] = [
 
 const PER_HALAMAN = 50;
 
-export function TabelOrder({ data, semua, batas, saringTelat, judul }: { data: Rekaman[]; semua?: Rekaman[]; batas: number; saringTelat?: { bawah: number; atas: number; label: string } | null; judul?: ReactNode }) {
+export function TabelOrder({ data, semua, batas, saringTelat, judul, periode }: { data: Rekaman[]; semua?: Rekaman[]; batas: number; saringTelat?: { bawah: number; atas: number; label: string } | null; judul?: ReactNode; periode?: unknown }) {
   const [cari, setCari] = useState("");
   const [hanyaTelat, setHanyaTelat] = useState(false);
   const [urut, setUrut] = useState<{ k: KunciUrut; naik: boolean }>({ k: "tanggal", naik: false });
-  const [halaman, setHalaman] = useState(0);
+  const [halamanPilih, setHalaman] = useState(0);
   const [pilih, setPilih] = useState<Rekaman | null>(null);
 
   const tampil = useMemo(() => {
@@ -103,8 +103,9 @@ export function TabelOrder({ data, semua, batas, saringTelat, judul }: { data: R
     return [...new Set(semua.filter((r) => r.order.toLowerCase().includes(q) || r.konsumen.toLowerCase().includes(q)).map((r) => r.tanggal))].sort();
   }, [cari, tampil, semua]);
 
-  useEffect(() => setHalaman(0), [cari, hanyaTelat, saringTelat, data]);
+  useEffect(() => setHalaman(0), [cari, hanyaTelat, saringTelat, periode]);
   const jumlahHalaman = Math.max(1, Math.ceil(tampil.length / PER_HALAMAN));
+  const halaman = Math.min(halamanPilih, jumlahHalaman - 1);
   const potong = tampil.slice(halaman * PER_HALAMAN, (halaman + 1) * PER_HALAMAN);
 
   const csv = () =>
@@ -183,9 +184,9 @@ export function TabelOrder({ data, semua, batas, saringTelat, judul }: { data: R
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-garis px-4 py-3 text-sm text-redup">
         <span>{tampil.length.toLocaleString("id-ID")} order{saringTelat ? ` (filter ${saringTelat.label})` : ""}</span>
         <div className="flex items-center gap-2">
-          <button type="button" disabled={halaman === 0} onClick={() => setHalaman((h) => h - 1)} className="min-h-9 cursor-pointer rounded-lg border border-garis-tebal px-3 font-semibold disabled:cursor-not-allowed disabled:opacity-50">Sebelumnya</button>
+          <button type="button" disabled={halaman === 0} onClick={() => setHalaman(halaman - 1)} className="min-h-9 cursor-pointer rounded-lg border border-garis-tebal px-3 font-semibold disabled:cursor-not-allowed disabled:opacity-50">Sebelumnya</button>
           <span>{halaman + 1} / {jumlahHalaman}</span>
-          <button type="button" disabled={halaman + 1 >= jumlahHalaman} onClick={() => setHalaman((h) => h + 1)} className="min-h-9 cursor-pointer rounded-lg border border-garis-tebal px-3 font-semibold disabled:cursor-not-allowed disabled:opacity-50">Berikutnya</button>
+          <button type="button" disabled={halaman + 1 >= jumlahHalaman} onClick={() => setHalaman(halaman + 1)} className="min-h-9 cursor-pointer rounded-lg border border-garis-tebal px-3 font-semibold disabled:cursor-not-allowed disabled:opacity-50">Berikutnya</button>
         </div>
       </div>
       {pilih && <ModalSku rekaman={pilih} onTutup={() => setPilih(null)} />}

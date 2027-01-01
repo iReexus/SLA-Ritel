@@ -7,7 +7,7 @@ import { perTipe } from "../lib/hitung";
 import { fmtAngka, fmtMenit, fmtPersen, lulus, ringkas, unduh } from "../lib/sla";
 
 export default function Laporan() {
-  const { periode, setPeriode, daftar, data, memuat, galat } = useDataPeriode("laporan");
+  const { periode, setPeriode, daftar, data, memuat, galat, basi } = useDataPeriode("laporan");
   const ambang = useAmbang();
   const { batas, target } = ambang;
   const kartu = useRef<HTMLDivElement>(null);
@@ -56,7 +56,7 @@ export default function Laporan() {
           />
         )}
       </Panel>
-      <Status memuat={memuat} galat={galat} kosong={!k.total} />
+      <Status memuat={memuat} galat={galat} basi={basi} kosong={!k.total} />
       {!memuat && !galat && k.total > 0 && periode && (
         <>
           <div className="overflow-x-auto">

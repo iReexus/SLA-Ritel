@@ -53,9 +53,10 @@ export function Kpi({ label, nilai, catatan, nada = "netral" }: { label: string;
   );
 }
 
-export function Status({ memuat, galat, kosong }: { memuat: boolean; galat: string; kosong: boolean }) {
+export function Status({ memuat, galat, kosong, basi }: { memuat: boolean; galat: string; kosong: boolean; basi?: string }) {
   if (galat) return <p role="alert" className="rounded-[10px] border border-[#f1b8b4] bg-bahaya-muda px-4 py-3 font-medium text-bahaya-teks">{galat}</p>;
   if (memuat) return <Pemuat teks="Mengambil data dari Google Sheets..." />;
+  if (basi) return <p role="status" className="rounded-[10px] border border-[#efd2a8] bg-waspada-muda px-4 py-3 text-sm font-medium text-waspada">Pembaruan terakhir gagal, menampilkan data sebelumnya. Dicoba lagi otomatis. ({basi})</p>;
   if (kosong) return <p className="rounded-xl border border-dashed border-garis-tebal bg-white px-4 py-8 text-center text-redup">Belum ada data untuk periode ini.</p>;
   return null;
 }

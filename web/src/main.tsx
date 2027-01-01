@@ -2,6 +2,7 @@ import { lazy, StrictMode, Suspense, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import "./index.css";
+import { JagaGalat } from "./components/JagaGalat";
 import { Layout, menuUntuk } from "./components/Layout";
 import { Pemuat } from "./components/ui";
 import { api, GalatApi } from "./lib/api";
@@ -17,10 +18,26 @@ const InputOrder = lazy(() => import("./pages/InputOrder"));
 const Pengaturan = lazy(() => import("./pages/Pengaturan"));
 const Sprinter = lazy(() => import("./pages/Sprinter"));
 
+const KUNCI_MUAT = "sla:muat-versi";
+
+window.addEventListener("vite:preloadError", (e) => {
+  if (Date.now() - Number(sessionStorage.getItem(KUNCI_MUAT)) < 60000) return;
+  e.preventDefault();
+  sessionStorage.setItem(KUNCI_MUAT, String(Date.now()));
+  location.reload();
+});
+
 type Status = { tahap: "memuat" } | { tahap: "tamu" } | { tahap: "galat"; pesan: string } | { tahap: "masuk"; pengguna: Pengguna };
 
 function Dasbor() {
   const [status, setStatus] = useState<Status>({ tahap: "memuat" });
+  const [percobaan, setPercobaan] = useState(0);
+
+  useEffect(() => {
+    if (status.tahap !== "galat") return;
+    const t = setTimeout(() => setPercobaan((n) => n + 1), 5000);
+    return () => clearTimeout(t);
+  }, [status]);
 
   useEffect(() => {
     api
@@ -30,10 +47,10 @@ function Dasbor() {
         if (e instanceof GalatApi && (e.status === 401 || e.status === 403)) setStatus({ tahap: "tamu" });
         else setStatus({ tahap: "galat", pesan: e instanceof Error ? e.message : "Gagal memuat" });
       });
-  }, []);
+  }, [percobaan]);
 
   if (status.tahap === "memuat") return <div className="mx-auto max-w-sm p-6"><Pemuat teks="Membuka dashboard..." /></div>;
-  if (status.tahap === "galat") return <p role="alert" className="p-6 text-bahaya-teks">{status.pesan}</p>;
+  if (status.tahap === "galat") return <p role="alert" className="p-6 text-bahaya-teks">{status.pesan} Mencoba lagi otomatis...</p>;
   if (status.tahap === "tamu") return <Login />;
 
   const admin = status.pengguna.peran === "admin";
@@ -57,6 +74,7 @@ function Dasbor() {
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
+    <JagaGalat>
     <BrowserRouter>
       <Suspense fallback={<div className="mx-auto max-w-sm p-6"><Pemuat teks="Memuat halaman..." /></div>}>
         <Routes>
@@ -65,5 +83,6 @@ createRoot(document.getElementById("root")!).render(
         </Routes>
       </Suspense>
     </BrowserRouter>
+    </JagaGalat>
   </StrictMode>
 );

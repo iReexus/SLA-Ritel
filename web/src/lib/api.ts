@@ -27,8 +27,10 @@ async function kirim<T>(url: string, init?: RequestInit): Promise<T> {
   return isi.data as T;
 }
 
+const BATAS_AMBIL = 45000;
+
 export const api = {
-  ambil: <T>(url: string) => kirim<T>(url),
+  ambil: <T>(url: string) => kirim<T>(url, { signal: AbortSignal.timeout?.(BATAS_AMBIL) }),
   kirimJson: <T>(url: string, badan: unknown) =>
     kirim<T>(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(badan) }),
   /**
