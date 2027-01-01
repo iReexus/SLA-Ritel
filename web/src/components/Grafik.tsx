@@ -1,6 +1,6 @@
 import { Column, DualAxes } from "@ant-design/charts";
 import type { ReactNode } from "react";
-import { warnaStatus } from "../lib/sla";
+import { WARNA_STATUS, warnaStatus } from "../lib/sla";
 
 const tema = {
   theme: { type: "light", fontFamily: "Fira Sans, system-ui, sans-serif" },
@@ -19,18 +19,22 @@ export interface TitikPersen {
 
 const WARNA_GARIS = "#2b5a8f";
 
-const LEGENDA_STATUS = [
-  { label: "Baik (≥75%)", warna: warnaStatus(100) },
-  { label: "Waspada (60-74%)", warna: warnaStatus(65) },
-  { label: "Kritis (<60%)", warna: warnaStatus(0) }
-];
+function legendaStatus(target: number) {
+  const bawah = Math.max(0, target - 10);
+  const rentang = Number.isInteger(target) ? `${bawah}–${Math.max(0, target - 1)}%` : `${bawah}%–<${target}%`;
+  return [
+    { label: `Tercapai (≥ ${target}%)`, warna: WARNA_STATUS[0] },
+    { label: `Mendekati target (${rentang})`, warna: WARNA_STATUS[1] },
+    { label: `Kritis (< ${bawah}%)`, warna: WARNA_STATUS[2] }
+  ];
+}
 
-export function GrafikPersen({ data, height = 300, volume = true }: { data: TitikPersen[]; height?: number; volume?: boolean }) {
+export function GrafikPersen({ data, height = 300, volume = true, target }: { data: TitikPersen[]; height?: number; volume?: boolean; target: number }) {
   if (!data.length) return <Kosong height={height} />;
   const batang = {
     type: "interval",
     yField: "persen",
-    style: { fill: (d: TitikPersen) => warnaStatus(d.persen), maxWidth: 34, radiusTopLeft: 4, radiusTopRight: 4 },
+    style: { fill: (d: TitikPersen) => warnaStatus(d.persen, target), maxWidth: 34, radiusTopLeft: 4, radiusTopRight: 4 },
     scale: { x: { paddingInner: 0.3, paddingOuter: 0.15 }, y: { domainMin: 0, domainMax: 100 } },
     axis: { x: { title: false, labelAutoRotate: false }, y: { title: false, labelFormatter: (v: number) => `${v}%` } },
     tooltip: { items: [{ channel: "y", name: "Tepat waktu", valueFormatter: persen }] }
@@ -130,7 +134,7 @@ export function GrafikPersen({ data, height = 300, volume = true }: { data: Titi
   return (
     <>
       <ul className="mb-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-redup">
-        {LEGENDA_STATUS.map((l) => (
+        {legendaStatus(target).map((l) => (
           <li key={l.label} className="flex items-center gap-1.5">
             <span className="size-2.5 rounded-sm" style={{ background: l.warna }} />
             {l.label}
