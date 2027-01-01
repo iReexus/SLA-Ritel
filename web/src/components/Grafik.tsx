@@ -37,7 +37,7 @@ export function GrafikPersen({ data, height = 300, volume = true, target, lebar 
     style: { fill: (d: TitikPersen) => warnaStatus(d.persen, target), maxWidth: 34, radiusTopLeft: 4, radiusTopRight: 4 },
     scale: { x: { paddingInner: 0.3, paddingOuter: 0.15 }, y: { domainMin: 0, domainMax: 100 } },
     axis: { x: { title: false, labelAutoRotate: false }, y: { title: false, labelFormatter: (v: number) => `${v}%` } },
-    tooltip: { items: [{ channel: "y", name: "Tepat waktu", valueFormatter: persen }] }
+    tooltip: false
   };
   const puncak = Math.max(1, ...data.map((d) => d.volume));
   const skalaVolume = { y: { domainMin: 0, domainMax: puncak * 1.15, nice: false } };
@@ -83,7 +83,7 @@ export function GrafikPersen({ data, height = 300, volume = true, target, lebar 
       style: { stroke: WARNA_GARIS, lineWidth: 2.5 },
       scale: skalaVolume,
       axis: { y: { position: "right", title: false, grid: false, labelFormatter: (v: number) => Math.round(v).toLocaleString("id-ID") } },
-      tooltip: { items: [{ channel: "y", name: "Order", valueFormatter: (v: number) => v.toLocaleString("id-ID") }] }
+      tooltip: false
     },
     {
       type: "point",
@@ -216,7 +216,7 @@ export function GrafikTahap({ data, height = 300, grup = false }: { data: TitikT
       label={{ text: (d: TitikTahap) => (d.menit >= 1 ? d.menit.toFixed(1).replace(".", ",") : ""), position: "inside", style: { fontSize: 10, fontWeight: 700, fill: "#ffffff" } }}
       axis={{ x: { title: false, labelAutoRotate: false }, y: { title: false, labelFormatter: (v: number) => `${v} mnt` } }}
       legend={{ color: { position: "top" } }}
-      tooltip={{ items: [{ channel: "y", valueFormatter: menit }] }}
+      tooltip={false}
     />
     </Geser>
   );
