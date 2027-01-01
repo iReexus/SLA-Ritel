@@ -30,156 +30,6 @@ function legendaStatus(target: number) {
   ];
 }
 
-interface Kotak {
-  x0: number;
-  x1: number;
-  y0: number;
-  y1: number;
-}
-
-interface Segmen {
-  ax: number;
-  ay: number;
-  bx: number;
-  by: number;
-}
-
-type DataLabel = TitikPersen & { dasar: number };
-type DataVolume = TitikPersen & { _dx: number; _dy: number };
-
-const lebarHuruf = (teks: string) =>
-  [...teks].reduce((n, c) => n + (c === "." || c === "," ? 3 : c === "%" ? 8 : 6), 0);
-
-const tumpangKotak = (a: Kotak, b: Kotak, jarak = 0) =>
-  a.x0 < b.x1 + jarak && a.x1 > b.x0 - jarak && a.y0 < b.y1 + jarak && a.y1 > b.y0 - jarak;
-
-function kotakGaris(ax: number, ay: number, bx: number, by: number, r: Kotak) {
-  let t0 = 0;
-  let t1 = 1;
-  const dx = bx - ax;
-  const dy = by - ay;
-  const p = [-dx, dx, -dy, dy];
-  const q = [ax - r.x0, r.x1 - ax, ay - r.y0, r.y1 - ay];
-  for (let i = 0; i < 4; i++) {
-    if (p[i] === 0) {
-      if (q[i] < 0) return false;
-    } else {
-      const t = q[i] / p[i];
-      if (p[i] < 0) {
-        if (t > t1) return false;
-        if (t > t0) t0 = t;
-      } else {
-        if (t < t0) return false;
-        if (t < t1) t1 = t;
-      }
-    }
-  }
-  return t0 <= t1;
-}
-
-function kotakTitik(x: number, y: number, radius: number, r: Kotak) {
-  const nx = Math.max(r.x0, Math.min(x, r.x1));
-  const ny = Math.max(r.y0, Math.min(y, r.y1));
-  return (x - nx) ** 2 + (y - ny) ** 2 < radius * radius;
-}
-
-function tataLabel(data: TitikPersen[], puncak: number, tinggiPlot: number, lebar: number, batasDalam: number) {
-  const jumlah = data.length;
-  const jarak = Math.max(24, (lebar - 100) / jumlah);
-  const lebarPlot = jarak * jumlah;
-  const renggang = 4;
-  const setengahV = 9;
-  const cx = (i: number) => (i + 0.5) * jarak;
-  const yVolume = (v: number) => tinggiPlot - (v / (puncak * 1.15)) * tinggiPlot;
-  const titik = data.map((d, i) => ({ x: cx(i), y: yVolume(d.volume) }));
-  const segmen: Segmen[] = [];
-  for (let i = 0; i < jumlah - 1; i++) {
-    segmen.push({ ax: titik[i].x, ay: titik[i].y, bx: titik[i + 1].x, by: titik[i + 1].y });
-  }
-  const kotakLabel: Kotak[] = [];
-  const kotakBadge: Kotak[] = [];
-  const hasilLabel: DataLabel[] = [];
-  const hasilVolume: DataVolume[] = [];
-  for (let i = 0; i < jumlah; i++) {
-    const d = data[i];
-    const x = cx(i);
-    const barTop = (d.persen / 100) * tinggiPlot;
-    const dasarAwal = d.persen >= batasDalam ? d.persen - (d.persen >= 20 ? 12 : d.persen >= 12 ? 8 : 4) : d.persen + 1;
-    const pil = Math.max(0, Math.min(100, dasarAwal)) / 100 * tinggiPlot;
-    const teksP = persen(d.persen);
-    const setengahP = (lebarHuruf(teksP) + 3) / 2;
-    const calon: number[] = [];
-    if (d.persen >= batasDalam) {
-      const atas = barTop - 14;
-      if (atas >= 4) {
-        for (let b = 4; b <= Math.floor(atas); b++) calon.push(b);
-      }
-    } else {
-      const bawah = Math.ceil(barTop) + 1;
-      const atas = tinggiPlot - 12;
-      if (atas >= bawah) {
-        for (let b = bawah; b <= atas; b++) calon.push(b);
-      }
-    }
-    if (!calon.length) calon.push(Math.max(4, Math.min(tinggiPlot - 12, pil)));
-    calon.sort((a, b) => Math.abs(a - pil) - Math.abs(b - pil));
-    const py = yVolume(d.volume);
-    const teksV = d.volume ? d.volume.toLocaleString("id-ID") : "";
-    const wV = lebarHuruf(teksV) + 10;
-    const sideY = Math.max(2 + setengahV, Math.min(tinggiPlot - 2 - setengahV, py));
-    const calonBadge = [
-      { dx: 0, dy: -(8 + setengahV) },
-      { dx: 0, dy: 8 + setengahV },
-      { dx: -(8 + wV / 2), dy: -(8 + setengahV) },
-      { dx: 8 + wV / 2, dy: -(8 + setengahV) },
-      { dx: -(8 + wV / 2), dy: 8 + setengahV },
-      { dx: 8 + wV / 2, dy: 8 + setengahV },
-      { dx: 10 + wV / 2, dy: sideY - py },
-      { dx: -(10 + wV / 2), dy: sideY - py }
-    ];
-    let pilihan: { label: DataLabel; volume: DataVolume; kotakLabel: Kotak; kotakBadge: Kotak } | null = null;
-    for (const b of calon) {
-      const kotakL: Kotak = { x0: x - setengahP, x1: x + setengahP, y0: tinggiPlot - (b + 10), y1: tinggiPlot - b };
-      if (segmen.some((s) => kotakGaris(s.ax, s.ay, s.bx, s.by, { x0: kotakL.x0 - renggang, x1: kotakL.x1 + renggang, y0: kotakL.y0 - renggang, y1: kotakL.y1 + renggang }))) continue;
-      if (titik.some((p) => kotakTitik(p.x, p.y, 8, kotakL))) continue;
-      if (kotakBadge.some((k) => tumpangKotak(kotakL, k, renggang))) continue;
-      if (kotakLabel.some((k) => tumpangKotak(kotakL, k, renggang))) continue;
-      const label: DataLabel = { ...d, dasar: (b / tinggiPlot) * 100 };
-      if (!d.volume) {
-        pilihan = { label, volume: { ...d, _dx: 0, _dy: 0 }, kotakLabel: kotakL, kotakBadge: { x0: x, x1: x, y0: py, y1: py } };
-        break;
-      }
-      for (const c of calonBadge) {
-        const kotakB: Kotak = { x0: x + c.dx - wV / 2, x1: x + c.dx + wV / 2, y0: py + c.dy - setengahV, y1: py + c.dy + setengahV };
-        if (kotakB.x0 < 2 || kotakB.x1 > lebarPlot - 2 || kotakB.y0 < 2 || kotakB.y1 > tinggiPlot - 2) continue;
-        if (tumpangKotak(kotakB, kotakL, renggang)) continue;
-        if (kotakLabel.some((k) => tumpangKotak(kotakB, k, renggang))) continue;
-        if (kotakBadge.some((k) => tumpangKotak(kotakB, k, renggang))) continue;
-        if (titik.some((p) => kotakTitik(p.x, p.y, 8, kotakB))) continue;
-        if (segmen.some((s) => kotakGaris(s.ax, s.ay, s.bx, s.by, { x0: kotakB.x0 - renggang, x1: kotakB.x1 + renggang, y0: kotakB.y0 - renggang, y1: kotakB.y1 + renggang }))) continue;
-        pilihan = { label, volume: { ...d, _dx: c.dx, _dy: c.dy }, kotakLabel: kotakL, kotakBadge: kotakB };
-        break;
-      }
-      if (pilihan) break;
-    }
-    if (!pilihan) {
-      const b = Math.max(4, Math.min(tinggiPlot - 12, pil));
-      const kotakL: Kotak = { x0: x - setengahP, x1: x + setengahP, y0: tinggiPlot - (b + 10), y1: tinggiPlot - b };
-      pilihan = {
-        label: { ...d, dasar: (b / tinggiPlot) * 100 },
-        volume: { ...d, _dx: 0, _dy: 0 },
-        kotakLabel: kotakL,
-        kotakBadge: { x0: x - wV / 2, x1: x + wV / 2, y0: py - setengahV, y1: py + setengahV }
-      };
-    }
-    hasilLabel.push(pilihan.label);
-    hasilVolume.push(pilihan.volume);
-    kotakLabel.push(pilihan.kotakLabel);
-    if (d.volume) kotakBadge.push(pilihan.kotakBadge);
-  }
-  return { label: hasilLabel, volume: hasilVolume };
-}
-
 export function GrafikPersen({ data, height = 300, volume = true, target, lebar }: { data: TitikPersen[]; height?: number; volume?: boolean; target: number; lebar?: number }) {
   if (!data.length) return <Kosong height={height} />;
   const batang = {
@@ -194,10 +44,22 @@ export function GrafikPersen({ data, height = 300, volume = true, target, lebar 
   const skalaVolume = { y: { domainMin: 0, domainMax: puncak * 1.15, nice: false } };
   const tinggiPlot = Math.max(120, height - 52);
   const batasDalam = volume ? 6 : 12;
-  const lebarGrafik = lebar ?? (volume ? 560 : Math.max(560, data.length * 64));
-  const tata = volume ? tataLabel(data, puncak, tinggiPlot, lebarGrafik, batasDalam) : null;
-  const dataLabel: DataLabel[] = tata?.label ?? data.map((d) => ({ ...d, dasar: d.persen >= batasDalam ? d.persen - 6 : d.persen + 1 }));
-  const dataVolume: DataVolume[] = tata?.volume ?? data.map((d) => ({ ...d, _dx: 0, _dy: 0 }));
+  const dasarAwal = (d: TitikPersen) =>
+    d.persen >= batasDalam ? d.persen - (volume ? (d.persen >= 20 ? 12 : d.persen >= 12 ? 8 : 4) : 6) : d.persen + 1;
+  const dataLabel = data.map((d) => {
+    let dasar = dasarAwal(d);
+    if (volume && d.volume > 0 && d.persen >= batasDalam) {
+      const yVolume = (d.volume / (puncak * 1.15)) * tinggiPlot;
+      const bawah = (dasar / 100) * tinggiPlot;
+      if (yVolume + 10 > bawah && yVolume - 10 < bawah + 10) {
+        const atas = ((yVolume + 13) / tinggiPlot) * 100;
+        const turun = ((yVolume - 23) / tinggiPlot) * 100;
+        if (yVolume + 23 <= (d.persen / 100) * tinggiPlot - 3) dasar = atas;
+        else if (yVolume - 23 >= 2) dasar = turun;
+      }
+    }
+    return { ...d, dasar };
+  });
   const angkaBatang = {
     type: "text",
     data: dataLabel,
@@ -214,6 +76,7 @@ export function GrafikPersen({ data, height = 300, volume = true, target, lebar 
       textBaseline: "bottom"
     }
   };
+  const jumlah = data.length;
   const garis = [
     {
       type: "line",
@@ -232,6 +95,18 @@ export function GrafikPersen({ data, height = 300, volume = true, target, lebar 
       axis: { y: false }
     }
   ];
+  const dataVolume = data.map((d) => {
+    const yVolume = (d.volume / (puncak * 1.15)) * tinggiPlot;
+    let naik = 0;
+    if (d.volume > 0) {
+      if (yVolume < 9) naik = 9 - yVolume;
+      if (d.persen < batasDalam) {
+        const labelAtas = ((d.persen + 1) / 100) * tinggiPlot + 10;
+        if (yVolume - 9 + naik < labelAtas + 2) naik = labelAtas + 11 - yVolume;
+      }
+    }
+    return { ...d, _naik: naik };
+  });
   const teksVolume = {
     type: "text",
     data: dataVolume,
@@ -244,10 +119,10 @@ export function GrafikPersen({ data, height = 300, volume = true, target, lebar 
       fontSize: 10,
       fontWeight: 700,
       fill: WARNA_GARIS,
-      textAlign: "center",
+      textAlign: (_: TitikPersen, i: number) => (i === jumlah - 1 ? "end" : "start"),
       textBaseline: "middle",
-      dx: (d: DataVolume) => d._dx,
-      dy: (d: DataVolume) => d._dy,
+      dx: (_: TitikPersen, i: number) => (i === jumlah - 1 ? -8 : 8),
+      dy: (d: TitikPersen & { _naik: number }) => -d._naik,
       background: true,
       backgroundFill: "#ffffff",
       backgroundOpacity: 1,
@@ -273,7 +148,7 @@ export function GrafikPersen({ data, height = 300, volume = true, target, lebar 
           </li>
         )}
       </ul>
-      <Geser lebar={lebarGrafik}>
+      <Geser lebar={lebar ?? (volume ? 560 : Math.max(560, data.length * 64))}>
         <DualAxes {...tema} height={height} data={data} xField="x" legend={false} children={volume ? [batang, ...garis, angkaBatang, teksVolume] : [batang, angkaBatang]} />
       </Geser>
     </>
