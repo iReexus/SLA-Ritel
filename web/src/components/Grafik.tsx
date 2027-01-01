@@ -29,7 +29,7 @@ function legendaStatus(target: number) {
   ];
 }
 
-export function GrafikPersen({ data, height = 300, volume = true, target }: { data: TitikPersen[]; height?: number; volume?: boolean; target: number }) {
+export function GrafikPersen({ data, height = 300, volume = true, target, lebar }: { data: TitikPersen[]; height?: number; volume?: boolean; target: number; lebar?: number }) {
   if (!data.length) return <Kosong height={height} />;
   const batang = {
     type: "interval",
@@ -147,7 +147,7 @@ export function GrafikPersen({ data, height = 300, volume = true, target }: { da
           </li>
         )}
       </ul>
-      <Geser lebar={volume ? 560 : Math.max(560, data.length * 64)}>
+      <Geser lebar={lebar ?? (volume ? 560 : Math.max(560, data.length * 64))}>
         <DualAxes {...tema} height={height} data={data} xField="x" legend={false} children={volume ? [batang, ...garis, angkaBatang, teksVolume] : [batang, angkaBatang]} />
       </Geser>
     </>
