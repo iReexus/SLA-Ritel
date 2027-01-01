@@ -168,8 +168,8 @@ export default function Ringkasan() {
           </div>
 
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-            <Panel judul="% Tepat Waktu & Volume Order per Jam Masuk WMS" keterangan="Hover batang/garis untuk melihat detail performa">
-              <GrafikPersen data={jam} height={390} />
+            <Panel judul="% Tepat Waktu & Volume Order per Jam Masuk WMS" keterangan={`Hover batang/garis untuk melihat detail performa · target tepat waktu ≥ ${target}%`}>
+              <GrafikPersen data={jam} height={390} target={target} />
             </Panel>
             <Panel judul="Rata-rata Durasi per Tahap, per Jam" keterangan="Proses order · Tunggu sprinter · Antar ke toko (menit)">
               <div className="flex flex-col gap-3">
@@ -191,8 +191,8 @@ export default function Ringkasan() {
               </div>
             </Panel>
           </div>
-          <Panel judul="Tren Tepat Waktu per Hari" keterangan="Mengikuti filter di atas · geser horizontal bila hari banyak">
-            <GrafikPersen data={hari} volume={false} />
+          <Panel judul="Tren Tepat Waktu per Hari" keterangan={`Mengikuti filter di atas · target tepat waktu ≥ ${target}% per hari · geser horizontal bila hari banyak`}>
+            <GrafikPersen data={hari} volume={false} target={target} />
           </Panel>
           <div ref={tabelRef} className="scroll-mt-32">
             <TabelOrder data={data} semua={rekaman} batas={batas} saringTelat={binAktif} />

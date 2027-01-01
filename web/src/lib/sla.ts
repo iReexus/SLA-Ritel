@@ -198,10 +198,16 @@ export function kelompok<T>(daftar: T[], kunci: (x: T) => string): Map<string, T
   return peta;
 }
 
-export function warnaStatus(persen: number): string {
-  if (persen >= 75) return "#12a312";
-  if (persen >= 60) return "#e09a22";
-  return "#d33a2c";
+export const WARNA_STATUS = ["#12a312", "#e09a22", "#d33a2c"];
+
+export function tingkatStatus(persen: number, target: number): number {
+  if (lulus(persen, target)) return 0;
+  if (persen >= target - 10) return 1;
+  return 2;
+}
+
+export function warnaStatus(persen: number, target: number): string {
+  return WARNA_STATUS[tingkatStatus(persen, target)];
 }
 
 export function rentangJam(daftar: Rekaman[]): number[] {
