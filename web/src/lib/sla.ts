@@ -183,8 +183,12 @@ export function ringkas(daftar: Rekaman[], batas: number): Ringkas {
   };
 }
 
+function bulatPersen(persen: number): number {
+  return Number(persen.toFixed(1));
+}
+
 export function lulus(persen: number, target: number): boolean {
-  return Math.round(persen * 10) / 10 >= target;
+  return bulatPersen(persen) >= target;
 }
 
 export function kelompok<T>(daftar: T[], kunci: (x: T) => string): Map<string, T[]> {
@@ -201,8 +205,9 @@ export function kelompok<T>(daftar: T[], kunci: (x: T) => string): Map<string, T
 export const WARNA_STATUS = ["#12a312", "#e09a22", "#d33a2c"];
 
 export function tingkatStatus(persen: number, target: number): number {
-  if (lulus(persen, target)) return 0;
-  if (persen >= target - 10) return 1;
+  const nilai = bulatPersen(persen);
+  if (nilai >= target) return 0;
+  if (nilai >= target - 10) return 1;
   return 2;
 }
 

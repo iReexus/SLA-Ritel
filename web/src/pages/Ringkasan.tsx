@@ -169,7 +169,7 @@ export default function Ringkasan() {
           </div>
 
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-            <Panel judul="% Tepat Waktu & Volume Order per Jam Masuk WMS" keterangan={`Hover batang/garis untuk melihat detail performa · target tepat waktu ≥ ${target}%`}>
+            <Panel judul="% Tepat Waktu & Volume Order per Jam Masuk WMS" keterangan={`Target tepat waktu ≥ ${target}%`}>
               <GrafikPersen data={jam} height={390} target={target} />
             </Panel>
             <Panel judul="Rata-rata Durasi per Tahap, per Jam" keterangan="Proses order · Tunggu sprinter · Antar ke toko (menit)">
