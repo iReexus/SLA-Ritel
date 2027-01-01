@@ -1,4 +1,4 @@
-import { angkaDari, kelompok, labelTanggal, mingguIso, rata, rentangJam, ringkas, type Rekaman } from "./sla";
+import { angkaDari, kelompok, labelBulan, labelTanggal, mingguIso, rata, rentangJam, ringkas, type Rekaman } from "./sla";
 
 export function perJam(data: Rekaman[], batas: number) {
   const valid = data.filter((r) => r.valid);
@@ -26,6 +26,11 @@ export function tahapPerJam(data: Rekaman[]) {
 export function perHari(data: Rekaman[], batas: number) {
   const grup = kelompok(data.filter((r) => r.valid), (r) => r.tanggal);
   return [...grup.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([t, isi]) => ({ x: labelTanggal(t), persen: ringkas(isi, batas).persen, volume: isi.length }));
+}
+
+export function perBulan(data: Rekaman[], batas: number) {
+  const grup = kelompok(data.filter((r) => r.valid), (r) => r.tanggal.slice(0, 7));
+  return [...grup.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([k, isi]) => ({ x: labelBulan(k, true), persen: ringkas(isi, batas).persen, volume: isi.length }));
 }
 
 export type Skala = "hari" | "minggu" | "bulan";

@@ -4,7 +4,7 @@ import { IsianAmbang, Kpi, Panel, Status, useAmbang } from "../components/Bagian
 import { PilihPeriode } from "../components/Periode";
 import { TabelOrder } from "../components/TabelOrder";
 import { useDataPeriode } from "../lib/data";
-import { perHari, perJam, perTipe, tahapPerJam } from "../lib/hitung";
+import { perBulan, perHari, perJam, perTipe, tahapPerJam } from "../lib/hitung";
 import { angkaDari, binTelat, fmtAngka, fmtMenit, fmtPersen, lulus, rata, ringkas } from "../lib/sla";
 
 export default function Ringkasan() {
@@ -24,7 +24,8 @@ export default function Ringkasan() {
   const bin = useMemo(() => binTelat(data, batas), [data, batas]);
   const jam = useMemo(() => perJam(data, batas), [data, batas]);
   const tahap = useMemo(() => tahapPerJam(data), [data]);
-  const hari = useMemo(() => perHari(data, batas), [data, batas]);
+  const tahunan = periode?.mode === "tahun";
+  const tren = useMemo(() => (tahunan ? perBulan(data, batas) : perHari(data, batas)), [data, batas, tahunan]);
   const capai = lulus(k.persen, target);
 
   return (
@@ -191,8 +192,11 @@ export default function Ringkasan() {
               </div>
             </Panel>
           </div>
-          <Panel judul="Tren Tepat Waktu per Hari" keterangan={`Mengikuti filter di atas · target tepat waktu ≥ ${target}% per hari · geser horizontal bila hari banyak`}>
-            <GrafikPersen data={hari} volume={false} target={target} />
+          <Panel
+            judul={tahunan ? "Tren Tepat Waktu per Bulan" : "Tren Tepat Waktu per Hari"}
+            keterangan={`Mengikuti filter di atas · target tepat waktu ≥ ${target}% per ${tahunan ? "bulan" : "hari"}${tahunan ? "" : " · geser horizontal bila hari banyak"}`}
+          >
+            <GrafikPersen data={tren} target={target} lebar={Math.max(560, tren.length * 64)} />
           </Panel>
           <div ref={tabelRef} className="scroll-mt-32">
             <TabelOrder data={data} semua={rekaman} batas={batas} saringTelat={binAktif} />

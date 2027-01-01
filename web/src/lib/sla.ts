@@ -245,9 +245,10 @@ export const fmtAngka = (n: number) => n.toLocaleString("id-ID");
 const NAMA_BULAN = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
 const NAMA_HARI = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
 
-export function labelBulan(ym: string): string {
+export function labelBulan(ym: string, pendek = false): string {
   const [y, m] = ym.split("-").map(Number);
-  return `${NAMA_BULAN[m - 1] ?? ym} ${y}`;
+  const nama = NAMA_BULAN[m - 1] ?? ym;
+  return `${pendek ? nama.slice(0, 3) : nama} ${y}`;
 }
 
 export function labelTanggal(iso: string, panjang = false): string {
