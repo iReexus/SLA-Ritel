@@ -206,7 +206,7 @@ export function GrafikPersen({ data, height = 300, volume = true, target, lebar 
     axis: { y: false },
     tooltip: false,
     style: {
-      text: (d: TitikPersen) => (d.volume ? persen(d.persen) : ""),
+      text: (d: TitikPersen) => (d.volume ? `${Math.round(d.persen)}%` : ""),
       fontSize: volume ? 10 : 11,
       fontWeight: 700,
       fill: (d: TitikPersen) => (d.persen >= batasDalam ? "#ffffff" : "#0a0a0a"),
