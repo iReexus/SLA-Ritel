@@ -30,8 +30,18 @@ export default function Ringkasan() {
 
   return (
     <div className="flex flex-col gap-4">
-      <Panel judul="Periode" kanan={<IsianAmbang {...ambang} />}>
-        {periode && <PilihPeriode periode={periode} onUbah={setPeriode} daftar={daftar} />}
+      <Panel>
+        {periode ? (
+          <PilihPeriode
+            periode={periode}
+            onUbah={setPeriode}
+            daftar={daftar}
+            awalan={<h2 className="text-base font-semibold">Periode</h2>}
+            aksi={<div className="ml-auto"><IsianAmbang {...ambang} /></div>}
+          />
+        ) : (
+          <h2 className="text-base font-semibold">Periode</h2>
+        )}
       </Panel>
       <Status memuat={memuat} galat={galat} basi={basi} kosong={!data.length} />
       {!memuat && !galat && data.length > 0 && (

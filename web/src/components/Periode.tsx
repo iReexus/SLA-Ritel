@@ -94,12 +94,13 @@ export function Kalender({ terpilih, onUbah }: { terpilih: string[]; onUbah: (t:
   );
 }
 
-export function PilihPeriode({ periode, onUbah, daftar, mode = MODE.map((m) => m.nilai), aksi }: { periode: Periode; onUbah: (p: Periode) => void; daftar: InfoBulan[] | null; mode?: Mode[]; aksi?: ReactNode }) {
+export function PilihPeriode({ periode, onUbah, daftar, mode = MODE.map((m) => m.nilai), aksi, awalan }: { periode: Periode; onUbah: (p: Periode) => void; daftar: InfoBulan[] | null; mode?: Mode[]; aksi?: ReactNode; awalan?: ReactNode }) {
   const tahun = useMemo(() => [...new Set((daftar ?? []).map((d) => d.bulan.slice(0, 4)))], [daftar]);
   const ubah = (sebagian: Partial<Periode>) => onUbah({ ...periode, ...sebagian });
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-3">
+        {awalan}
         <Segmen label="Jenis periode" nilai={periode.mode} opsi={MODE.filter((m) => mode.includes(m.nilai))} onUbah={(m) => ubah({ mode: m, minggu: periode.minggu || mingguIso(periode.hari) })} />
         {periode.mode === "tahun" && (
           <select aria-label="Tahun" className={kontrol} value={periode.tahun} onChange={(e) => ubah({ tahun: e.target.value })}>
