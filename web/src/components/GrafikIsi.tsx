@@ -114,7 +114,7 @@ function tataLabel(data: TitikPersen[], puncak: number, batasDalam: number, plot
   const jumlah = data.length;
   const jarak = lebarPlot / jumlah;
   const renggang = 2;
-  const setengahV = 9;
+  const setengahV = 11;
   const cx = (i: number) => kiri + (i + 0.5) * jarak;
   const yVolume = (v: number) => bawahPlot - (v / (puncak * 1.15)) * tinggiPlot;
   const titik = data.map((d, i) => ({ x: cx(i), y: yVolume(d.volume) }));
@@ -166,7 +166,7 @@ function tataLabel(data: TitikPersen[], puncak: number, batasDalam: number, plot
     ];
     let pilihan: { label: DataLabel; volume: DataVolume; kotakLabel: Kotak; kotakBadge: Kotak } | null = null;
     for (const b of calon) {
-      const kotakL: Kotak = { x0: x - setengahP, x1: x + setengahP, y0: bawahPlot - (b + 7), y1: bawahPlot - b };
+      const kotakL: Kotak = { x0: x - setengahP, x1: x + setengahP, y0: bawahPlot - (b + 10), y1: bawahPlot - (b + 3) };
       if (segmen.some((s) => kotakGaris(s.ax, s.ay, s.bx, s.by, { x0: kotakL.x0 - renggang, x1: kotakL.x1 + renggang, y0: kotakL.y0 - renggang, y1: kotakL.y1 + renggang }))) continue;
       if (titik.some((p) => kotakTitik(p.x, p.y, 8, kotakL))) continue;
       if (kotakBadge.some((k) => tumpangKotak(kotakL, k, renggang))) continue;
@@ -191,7 +191,7 @@ function tataLabel(data: TitikPersen[], puncak: number, batasDalam: number, plot
     }
     if (!pilihan) {
       const b = Math.max(4, Math.min(tinggiPlot - 12, pil));
-      const kotakL: Kotak = { x0: x - setengahP, x1: x + setengahP, y0: bawahPlot - (b + 7), y1: bawahPlot - b };
+      const kotakL: Kotak = { x0: x - setengahP, x1: x + setengahP, y0: bawahPlot - (b + 10), y1: bawahPlot - (b + 3) };
       pilihan = {
         label: { ...d, dasar: (b / tinggiPlot) * 100 },
         volume: { ...d, _dx: 0, _dy: 0 },
@@ -321,9 +321,11 @@ export function GrafikPersen({ data, height = 300, volume = true, target, lebar 
           </li>
         )}
       </ul>
-      <Geser lebar={lebarGrafik}>
-        <DualAxes {...tema} height={height} data={data} xField="x" legend={false} onReady={siap} children={volume ? [batang, ...garis, angkaBatang, teksVolume] : [batang, angkaBatang]} />
-      </Geser>
+      <div className="-mx-4 sm:-mx-5">
+        <Geser lebar={lebarGrafik}>
+          <DualAxes {...tema} height={height} data={data} xField="x" legend={false} onReady={siap} children={volume ? [batang, ...garis, angkaBatang, teksVolume] : [batang, angkaBatang]} />
+        </Geser>
+      </div>
     </>
   );
 }
@@ -373,24 +375,26 @@ export interface TitikTahap {
 export function GrafikTahap({ data, height = 300, grup = false }: { data: TitikTahap[]; height?: number; grup?: boolean }) {
   if (!data.length) return <Kosong height={height} />;
   return (
-    <Geser lebar={420}>
-    <Column
-      {...tema}
-      height={height}
-      data={data}
-      xField="x"
-      yField="menit"
-      colorField="tahap"
-      stack={!grup}
-      group={grup}
-      scale={{ color: { range: WARNA_TAHAP }, x: { paddingInner: 0.3, paddingOuter: 0.15 } }}
-      style={{ maxWidth: 34 }}
-      label={{ text: (d: TitikTahap) => (d.menit >= 1 ? d.menit.toFixed(1).replace(".", ",") : ""), position: "inside", style: { fontSize: 10, fontWeight: 700, fill: "#ffffff" } }}
-      axis={{ x: { title: false, labelAutoRotate: false }, y: { title: false, labelFormatter: (v: number) => `${v} mnt` } }}
-      legend={{ color: { position: "top" } }}
-      tooltip={false}
-    />
-    </Geser>
+    <div className="-mx-4 sm:-mx-5">
+      <Geser lebar={420}>
+      <Column
+        {...tema}
+        height={height}
+        data={data}
+        xField="x"
+        yField="menit"
+        colorField="tahap"
+        stack={!grup}
+        group={grup}
+        scale={{ color: { range: WARNA_TAHAP }, x: { paddingInner: 0.3, paddingOuter: 0.15 } }}
+        style={{ maxWidth: 34 }}
+        label={{ text: (d: TitikTahap) => (d.menit >= 1 ? d.menit.toFixed(1).replace(".", ",") : ""), position: "inside", style: { fontSize: 10, fontWeight: 700, fill: "#ffffff" } }}
+        axis={{ x: { title: false, labelAutoRotate: false }, y: { title: false, labelFormatter: (v: number) => `${v} mnt` } }}
+        legend={{ color: { position: "top" } }}
+        tooltip={false}
+      />
+      </Geser>
+    </div>
   );
 }
 
