@@ -99,7 +99,7 @@ export function PilihPeriode({ periode, onUbah, daftar, mode = MODE.map((m) => m
   const ubah = (sebagian: Partial<Periode>) => onUbah({ ...periode, ...sebagian });
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex flex-wrap items-center gap-2">
         {awalan}
         <Segmen label="Jenis periode" nilai={periode.mode} opsi={MODE.filter((m) => mode.includes(m.nilai))} onUbah={(m) => ubah({ mode: m, minggu: periode.minggu || mingguIso(periode.hari) })} />
         {periode.mode === "tahun" && (
@@ -118,7 +118,7 @@ export function PilihPeriode({ periode, onUbah, daftar, mode = MODE.map((m) => m
         )}
         {periode.mode === "minggu" && <input aria-label="Minggu" type="week" className={kontrol} value={periode.minggu} onChange={(e) => ubah({ minggu: e.target.value })} />}
         {periode.mode === "hari" && <input aria-label="Tanggal" type="date" className={kontrol} value={periode.hari} onChange={(e) => e.target.value && ubah({ hari: e.target.value })} />}
-        <span className="text-sm font-medium text-redup">{labelPeriode(periode)}</span>
+        <span className="whitespace-nowrap text-sm font-medium text-redup">{labelPeriode(periode)}</span>
         {aksi}
       </div>
       {periode.mode === "pilih" && <Kalender terpilih={periode.pilih} onUbah={(pilih) => ubah({ pilih })} />}

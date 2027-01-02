@@ -120,12 +120,18 @@ export function saringan(p: Periode): (iso: string) => boolean {
   return (t) => set.has(t);
 }
 
+function rentangTanggal(a: string, b: string): string {
+  if (a.slice(0, 7) === b.slice(0, 7)) return `${Number(a.slice(8))}–${labelTanggal(b)}`;
+  if (a.slice(0, 4) === b.slice(0, 4)) return `${labelTanggal(a).replace(/ \d{4}$/, "")} – ${labelTanggal(b)}`;
+  return `${labelTanggal(a)} – ${labelTanggal(b)}`;
+}
+
 export function labelPeriode(p: Periode): string {
   if (p.mode === "tahun") return `Tahun ${p.tahun}`;
   if (p.mode === "bulan") return labelBulan(p.bulan);
   if (p.mode === "minggu") {
     const t = tanggalMinggu(p.minggu);
-    return t.length ? `Minggu ${p.minggu.slice(-2)} (${labelTanggal(t[0])} - ${labelTanggal(t[6])})` : p.minggu;
+    return t.length ? `Minggu ${p.minggu.slice(-2)} (${rentangTanggal(t[0], t[6])})` : p.minggu;
   }
   if (p.mode === "hari") return labelTanggal(p.hari, true);
   return `${p.pilih.length} tanggal dipilih`;
