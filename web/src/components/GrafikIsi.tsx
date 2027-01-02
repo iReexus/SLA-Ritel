@@ -46,7 +46,7 @@ interface Segmen {
   by: number;
 }
 
-type DataLabel = TitikPersen & { dasar: number };
+type DataLabel = TitikPersen & { dasar: number; _dx: number };
 type DataVolume = TitikPersen & { _dx: number; _dy: number };
 
 interface KotakPlot {
@@ -164,27 +164,32 @@ function tataLabel(data: TitikPersen[], puncak: number, batasDalam: number, plot
       { dx: 10 + wV / 2, dy: sideY - py },
       { dx: -(10 + wV / 2), dy: sideY - py }
     ];
+    const geser = [0, -4, 4, -7, 7, -9, 9];
     let pilihan: { label: DataLabel; volume: DataVolume; kotakLabel: Kotak; kotakBadge: Kotak } | null = null;
     for (const b of calon) {
-      const kotakL: Kotak = { x0: x - setengahP, x1: x + setengahP, y0: bawahPlot - (b + 10), y1: bawahPlot - (b + 3) };
-      if (titik.some((p) => kotakTitik(p.x, p.y, 8, kotakL))) continue;
-      if (kotakBadge.some((k) => tumpangKotak(kotakL, k, renggang))) continue;
-      if (kotakLabel.some((k) => tumpangKotak(kotakL, k, renggang))) continue;
-      const label: DataLabel = { ...d, dasar: (b / tinggiPlot) * 100 };
-      if (!d.volume) {
-        pilihan = { label, volume: { ...d, _dx: 0, _dy: 0 }, kotakLabel: kotakL, kotakBadge: { x0: x, x1: x, y0: py, y1: py } };
-        break;
-      }
-      for (const c of calonBadge) {
-        const kotakB: Kotak = { x0: x + c.dx - wV / 2, x1: x + c.dx + wV / 2, y0: py + c.dy - setengahV, y1: py + c.dy + setengahV };
-        if (kotakB.x0 < kiri + 2 || kotakB.x1 > kiri + lebarPlot - 2 || kotakB.y0 < atasPlot + 2 || kotakB.y1 > bawahPlot - 2) continue;
-        if (tumpangKotak(kotakB, kotakL, renggang)) continue;
-        if (kotakLabel.some((k) => tumpangKotak(kotakB, k, renggang))) continue;
-        if (kotakBadge.some((k) => tumpangKotak(kotakB, k, renggang))) continue;
-        if (titik.some((p) => kotakTitik(p.x, p.y, 8, kotakB))) continue;
-        if (segmen.some((s) => kotakGaris(s.ax, s.ay, s.bx, s.by, { x0: kotakB.x0 - renggang, x1: kotakB.x1 + renggang, y0: kotakB.y0 - renggang, y1: kotakB.y1 + renggang }))) continue;
-        pilihan = { label, volume: { ...d, _dx: c.dx, _dy: c.dy }, kotakLabel: kotakL, kotakBadge: kotakB };
-        break;
+      for (const dx of geser) {
+        const kotakL: Kotak = { x0: x + dx - setengahP, x1: x + dx + setengahP, y0: bawahPlot - (b + 10), y1: bawahPlot - (b + 3) };
+        if (segmen.some((s) => kotakGaris(s.ax, s.ay, s.bx, s.by, { x0: kotakL.x0 - renggang, x1: kotakL.x1 + renggang, y0: kotakL.y0 - renggang, y1: kotakL.y1 + renggang }))) continue;
+        if (titik.some((p) => kotakTitik(p.x, p.y, 8, kotakL))) continue;
+        if (kotakBadge.some((k) => tumpangKotak(kotakL, k, renggang))) continue;
+        if (kotakLabel.some((k) => tumpangKotak(kotakL, k, renggang))) continue;
+        const label: DataLabel = { ...d, dasar: (b / tinggiPlot) * 100, _dx: dx };
+        if (!d.volume) {
+          pilihan = { label, volume: { ...d, _dx: 0, _dy: 0 }, kotakLabel: kotakL, kotakBadge: { x0: x, x1: x, y0: py, y1: py } };
+          break;
+        }
+        for (const c of calonBadge) {
+          const kotakB: Kotak = { x0: x + c.dx - wV / 2, x1: x + c.dx + wV / 2, y0: py + c.dy - setengahV, y1: py + c.dy + setengahV };
+          if (kotakB.x0 < kiri + 2 || kotakB.x1 > kiri + lebarPlot - 2 || kotakB.y0 < atasPlot + 2 || kotakB.y1 > bawahPlot - 2) continue;
+          if (tumpangKotak(kotakB, kotakL, renggang)) continue;
+          if (kotakLabel.some((k) => tumpangKotak(kotakB, k, renggang))) continue;
+          if (kotakBadge.some((k) => tumpangKotak(kotakB, k, renggang))) continue;
+          if (titik.some((p) => kotakTitik(p.x, p.y, 8, kotakB))) continue;
+          if (segmen.some((s) => kotakGaris(s.ax, s.ay, s.bx, s.by, { x0: kotakB.x0 - renggang, x1: kotakB.x1 + renggang, y0: kotakB.y0 - renggang, y1: kotakB.y1 + renggang }))) continue;
+          pilihan = { label, volume: { ...d, _dx: c.dx, _dy: c.dy }, kotakLabel: kotakL, kotakBadge: kotakB };
+          break;
+        }
+        if (pilihan) break;
       }
       if (pilihan) break;
     }
@@ -192,7 +197,7 @@ function tataLabel(data: TitikPersen[], puncak: number, batasDalam: number, plot
       const b = Math.max(4, Math.min(tinggiPlot - 12, pil));
       const kotakL: Kotak = { x0: x - setengahP, x1: x + setengahP, y0: bawahPlot - (b + 10), y1: bawahPlot - (b + 3) };
       pilihan = {
-        label: { ...d, dasar: (b / tinggiPlot) * 100 },
+        label: { ...d, dasar: (b / tinggiPlot) * 100, _dx: 0 },
         volume: { ...d, _dx: 0, _dy: 0 },
         kotakLabel: kotakL,
         kotakBadge: { x0: x - wV / 2, x1: x + wV / 2, y0: py - setengahV, y1: py + setengahV }
@@ -212,7 +217,7 @@ export function GrafikPersen({ data, height = 300, volume = true, target, lebar 
   const batang = {
     type: "interval",
     yField: "persen",
-    style: { fill: (d: TitikPersen) => warnaStatus(d.persen, target), maxWidth: 34, radiusTopLeft: 4, radiusTopRight: 4 },
+    style: { fill: (d: TitikPersen) => warnaStatus(d.persen, target), maxWidth: 38, radiusTopLeft: 4, radiusTopRight: 4 },
     scale: { x: { paddingInner: 0.3, paddingOuter: 0.15 }, y: { domainMin: 0, domainMax: 100 } },
     axis: { x: { title: false, labelAutoRotate: false }, y: { title: false, labelFormatter: (v: number) => `${v}%` } },
     tooltip: false
@@ -223,7 +228,7 @@ export function GrafikPersen({ data, height = 300, volume = true, target, lebar 
   const lebarGrafik = lebar ?? (volume ? 560 : Math.max(560, data.length * 64));
   const kotakPlot = plot ?? { kiri: 42, atas: 16, lebar: Math.max(120, lebarGrafik - 72), tinggi: Math.max(120, height - 55) };
   const tata = volume ? tataLabel(data, puncak, batasDalam, kotakPlot) : null;
-  const dataLabel: DataLabel[] = tata?.label ?? data.map((d) => ({ ...d, dasar: d.persen >= batasDalam ? d.persen - 6 : d.persen + 1 }));
+  const dataLabel: DataLabel[] = tata?.label ?? data.map((d) => ({ ...d, dasar: d.persen >= batasDalam ? d.persen - 6 : d.persen + 1, _dx: 0 }));
   const dataVolume: DataVolume[] = tata?.volume ?? data.map((d) => ({ ...d, _dx: 0, _dy: 0 }));
   const angkaBatang = {
     type: "text",
@@ -239,12 +244,7 @@ export function GrafikPersen({ data, height = 300, volume = true, target, lebar 
       fill: (d: TitikPersen) => (d.persen >= batasDalam ? "#ffffff" : "#0a0a0a"),
       textAlign: "center",
       textBaseline: "bottom",
-      background: (d: TitikPersen) => d.volume > 0,
-      backgroundFill: (d: TitikPersen) => (d.persen >= batasDalam ? warnaStatus(d.persen, target) : "#ffffff"),
-      backgroundOpacity: 1,
-      backgroundFillOpacity: 1,
-      backgroundRadius: 3,
-      backgroundPadding: [1, 2]
+      dx: (d: DataLabel) => d._dx
     }
   };
   const garis = [
