@@ -238,7 +238,13 @@ export function GrafikPersen({ data, height = 300, volume = true, target, lebar 
       fontWeight: 700,
       fill: (d: TitikPersen) => (d.persen >= batasDalam ? "#ffffff" : "#0a0a0a"),
       textAlign: "center",
-      textBaseline: "bottom"
+      textBaseline: "bottom",
+      background: (d: TitikPersen) => d.volume > 0,
+      backgroundFill: (d: TitikPersen) => (d.persen >= batasDalam ? warnaStatus(d.persen, target) : "#ffffff"),
+      backgroundOpacity: 1,
+      backgroundFillOpacity: 1,
+      backgroundRadius: 3,
+      backgroundPadding: [1, 2]
     }
   };
   const garis = [
