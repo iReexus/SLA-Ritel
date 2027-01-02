@@ -132,8 +132,8 @@ function tataLabel(data: TitikPersen[], puncak: number, batasDalam: number, plot
     const barTop = (d.persen / 100) * tinggiPlot;
     const dasarAwal = d.persen >= batasDalam ? d.persen - (d.persen >= 20 ? 5 : d.persen >= 12 ? 8 : 4) : d.persen + 1;
     const pil = Math.max(0, Math.min(100, dasarAwal)) / 100 * tinggiPlot;
-    const target = d.persen >= batasDalam && d.volume ? Math.max(4, Math.min(barTop - 14, (d.volume / (puncak * 1.15)) * tinggiPlot - 15)) : pil;
-    const teksP = persen(d.persen);
+    const target = d.persen >= batasDalam ? Math.max(4, barTop - 14) : pil;
+    const teksP = `${Math.round(d.persen)}%`;
     const setengahP = (lebarHuruf(teksP) - 1) / 2;
     const calon: number[] = [];
     if (d.persen >= batasDalam) {
@@ -167,7 +167,6 @@ function tataLabel(data: TitikPersen[], puncak: number, batasDalam: number, plot
     let pilihan: { label: DataLabel; volume: DataVolume; kotakLabel: Kotak; kotakBadge: Kotak } | null = null;
     for (const b of calon) {
       const kotakL: Kotak = { x0: x - setengahP, x1: x + setengahP, y0: bawahPlot - (b + 10), y1: bawahPlot - (b + 3) };
-      if (segmen.some((s) => kotakGaris(s.ax, s.ay, s.bx, s.by, { x0: kotakL.x0 - renggang, x1: kotakL.x1 + renggang, y0: kotakL.y0 - renggang, y1: kotakL.y1 + renggang }))) continue;
       if (titik.some((p) => kotakTitik(p.x, p.y, 8, kotakL))) continue;
       if (kotakBadge.some((k) => tumpangKotak(kotakL, k, renggang))) continue;
       if (kotakLabel.some((k) => tumpangKotak(kotakL, k, renggang))) continue;
