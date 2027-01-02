@@ -20,7 +20,7 @@ use sha2::{Digest, Sha256};
 use tokio::task::JoinSet;
 
 use crate::{
-    akses::{St, wajib_admin},
+    akses::{St, wajib_admin, wajib_dasbor},
     error::{AppError, Hasil, ok},
     gudang::{Gudang, SuratJalan, normal_order},
     waktu::{epoch, epoch_wib},
@@ -211,6 +211,12 @@ async fn daftar_pengambilan(g: &Gudang) -> Hasil<Vec<Pengambilan>> {
 pub async fn pengambilan(State(g): St, headers: HeaderMap) -> Hasil<Json<Value>> {
     wajib_admin(&g, &headers)?;
     let daftar = daftar_pengambilan(&g).await?;
+    ok(json!({ "pesanan": daftar, "sekarang": epoch() }))
+}
+
+pub async fn pengambilan_toko(State(g): St, headers: HeaderMap) -> Hasil<Json<Value>> {
+    wajib_dasbor(&g, &headers)?;
+    let daftar: Vec<Pengambilan> = daftar_pengambilan(&g).await?.into_iter().filter(|p| p.metode == METODE_AMBIL[0]).collect();
     ok(json!({ "pesanan": daftar, "sekarang": epoch() }))
 }
 
