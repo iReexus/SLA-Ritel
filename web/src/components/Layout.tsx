@@ -145,7 +145,7 @@ export function Layout({ pengguna }: { pengguna: Pengguna }) {
         )}
         <JagaGalat key={pathname}>
           <Suspense fallback={<Pemuat teks="Memuat halaman..." />}>
-            <Outlet />
+            <Outlet context={pengguna} />
           </Suspense>
         </JagaGalat>
       </main>

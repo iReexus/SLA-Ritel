@@ -1,13 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useOutletContext } from "react-router-dom";
 import { GrafikPersen, GrafikTahap, WARNA_TAHAP } from "../components/Grafik";
 import { IsianAmbang, Kpi, Panel, Status, useAmbang } from "../components/Bagian";
+import { OrderMasukRingkas } from "../components/Pengambilan";
 import { PilihPeriode } from "../components/Periode";
 import { TabelOrder } from "../components/TabelOrder";
 import { useDataPeriode } from "../lib/data";
 import { perBulan, perHari, perJam, perTipe, tahapPerJam } from "../lib/hitung";
 import { angkaDari, binTelat, fmtAngka, fmtMenit, fmtPersen, lulus, rata, ringkas } from "../lib/sla";
+import type { Pengguna } from "../lib/tipe";
 
 export default function Ringkasan() {
+  const pengguna = useOutletContext<Pengguna>();
   const { periode, setPeriode, daftar, data, rekaman, memuat, galat, basi } = useDataPeriode("ringkasan");
   const ambang = useAmbang();
   const { batas, target } = ambang;
@@ -30,6 +34,7 @@ export default function Ringkasan() {
 
   return (
     <div className="flex flex-col gap-4">
+      {pengguna.peran === "viewer" && <OrderMasukRingkas />}
       <Panel>
         {periode ? (
           <PilihPeriode

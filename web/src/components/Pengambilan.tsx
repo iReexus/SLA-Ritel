@@ -41,16 +41,17 @@ function durasi(detik: number): string {
 
 const Kini = createContext(0);
 
-function Sisa({ pesanan }: { pesanan: Pesanan }) {
+function Sisa({ pesanan, ringkas = false }: { pesanan: Pesanan; ringkas?: boolean }) {
   const kini = useContext(Kini);
+  const pil = `whitespace-nowrap rounded-full font-mono font-bold ${ringkas ? "px-2 py-0.5 text-xs" : "px-2.5 py-0.5 text-sm"}`;
   const sampai = pesanan.waktu[SAMPAI];
-  if (sampai) return <span className={`whitespace-nowrap rounded-full px-2.5 py-0.5 font-mono text-sm font-bold ${sampai - pesanan.masuk > BATAS_DETIK ? "bg-bahaya-muda text-bahaya-teks" : "bg-ok-muda text-ok-teks"}`}>Total {durasi(Math.max(0, sampai - pesanan.masuk))}</span>;
-  if (pesananOffline(pesanan)) return <span className="whitespace-nowrap rounded-full bg-neutral-100 px-2.5 py-0.5 font-mono text-sm font-bold text-redup">Sudah {durasi(Math.max(0, kini - pesanan.masuk))}</span>;
+  if (sampai) return <span className={`${pil} ${sampai - pesanan.masuk > BATAS_DETIK ? "bg-bahaya-muda text-bahaya-teks" : "bg-ok-muda text-ok-teks"}`}>Total {durasi(Math.max(0, sampai - pesanan.masuk))}</span>;
+  if (pesananOffline(pesanan)) return <span className={`${pil} bg-neutral-100 text-redup`}>Sudah {durasi(Math.max(0, kini - pesanan.masuk))}</span>;
   const sisa = pesanan.masuk + BATAS_DETIK - kini;
   const lewat = sisa < 0;
   const warna = lewat ? "bg-bahaya-muda text-bahaya-teks" : sisa <= HAMPIR_DETIK ? "bg-waspada-muda text-waspada" : "bg-ok-muda text-ok-teks";
   const teks = lewat ? `Lewat ${durasi(-sisa)}` : `Sisa ${durasi(sisa)}`;
-  return <span className={`whitespace-nowrap rounded-full px-2.5 py-0.5 font-mono text-sm font-bold ${warna}`}>{teks}</span>;
+  return <span className={`${pil} ${warna}`}>{teks}</span>;
 }
 
 function Tahapan({ pesanan }: { pesanan: Pesanan }) {
@@ -130,6 +131,79 @@ function Kategori({ judul, pesanan }: { judul: string; pesanan: Pesanan[] }) {
         </ul>
       )}
     </section>
+  );
+}
+
+function BarisMasuk({ pesanan }: { pesanan: Pesanan }) {
+  const [buka, setBuka] = useState(false);
+  const tahap = Math.max(0, tahapKini(pesanan));
+  const jamTahap = pesanan.waktu[tahap];
+  const info = [`${TAHAP[tahap].nama}${jamTahap ? ` ${jam.format(jamTahap * 1000)}` : ""}`, pesanan.sprinter, pesanan.sj].filter(Boolean).join(" · ");
+  return (
+    <li className="rounded-[10px] border border-garis px-3 py-2 text-sm">
+      <button type="button" aria-expanded={buka} onClick={() => setBuka((b) => !b)} className="flex w-full cursor-pointer items-start gap-2 text-left">
+        <span className="min-w-0 flex-1">
+          <span className="flex flex-wrap items-baseline gap-x-2">
+            <b className="font-mono">{pesanan.order}</b>
+            <span className="truncate">{pesanan.konsumen || "-"}</span>
+          </span>
+          <span className="mt-0.5 block truncate text-xs text-redup">{info}</span>
+        </span>
+        <span className="ml-auto"><Sisa pesanan={pesanan} ringkas /></span>
+        <svg viewBox="0 0 24 24" className={`mt-0.5 size-4 flex-none text-redup transition-transform duration-150 ${buka ? "rotate-180" : ""}`} fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+      </button>
+      {buka && (
+        <div className="mt-2 border-t border-garis pt-2">
+          <Tahapan pesanan={pesanan} />
+          <DaftarBarang item={pesanan.item} />
+        </div>
+      )}
+    </li>
+  );
+}
+
+export function OrderMasukRingkas() {
+  const [data, setData] = useState<{ pesanan: Pesanan[]; selisih: number } | null>(null);
+  const [galat, setGalat] = useState("");
+  const [detik, setDetik] = useState(() => Date.now() / 1000);
+
+  const muat = useCallback(async () => {
+    try {
+      const d = await api.ambil<{ pesanan: Pesanan[]; sekarang: number }>("/api/pengambilan");
+      setData({ pesanan: d.pesanan.filter((p) => !pesananOffline(p)), selisih: d.sekarang - Date.now() / 1000 });
+      setGalat("");
+    } catch (e) {
+      setGalat(e instanceof Error ? e.message : "Gagal memuat");
+    }
+  }, []);
+  useSegarOtomatis(muat, true, JEDA);
+
+  useEffect(() => {
+    const t = setInterval(() => setDetik(Date.now() / 1000), 1000);
+    return () => clearInterval(t);
+  }, []);
+
+  const daftar = useMemo(() => [...(data?.pesanan ?? [])].sort((a, b) => tahapKini(a) - tahapKini(b) || a.masuk - b.masuk), [data]);
+  const kini = detik + (data?.selisih ?? 0);
+
+  return (
+    <Panel>
+      <div className="mb-2 flex flex-wrap items-baseline gap-x-2 gap-y-1">
+        <h2 className="text-base font-semibold">Order Masuk</h2>
+        {data && <span className="text-sm text-redup">{daftar.length} pesanan</span>}
+        <p className="text-xs text-redup sm:ml-auto">Batas proses maks 13 menit sejak order masuk · klik baris untuk lihat tahapan dan barang</p>
+      </div>
+      {galat && <p role="alert" className="text-sm font-medium text-bahaya-teks">{galat}</p>}
+      {!data && !galat && <p className="text-sm text-redup">Mengambil data dari Ginee...</p>}
+      {data && !daftar.length && <p className="text-sm text-redup">Belum ada order masuk.</p>}
+      {data && daftar.length > 0 && (
+        <Kini.Provider value={kini}>
+          <ul className="grid max-h-[240px] grid-cols-1 items-start gap-2 overflow-auto lg:grid-cols-2" data-lenis-prevent>
+            {daftar.map((p) => <BarisMasuk key={p.id} pesanan={p} />)}
+          </ul>
+        </Kini.Provider>
+      )}
+    </Panel>
   );
 }
 
