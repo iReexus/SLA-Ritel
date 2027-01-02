@@ -27,16 +27,19 @@ export function IsianAmbang({ batas, setBatas, target, setTarget }: ReturnType<t
   );
 }
 
-export function Panel({ judul, keterangan, kanan, children, className = "" }: { judul: string; keterangan?: string; kanan?: ReactNode; children: ReactNode; className?: string }) {
+export function Panel({ judul, keterangan, kanan, children, className = "" }: { judul?: string; keterangan?: string; kanan?: ReactNode; children: ReactNode; className?: string }) {
+  const berkepala = Boolean(judul || keterangan || kanan);
   return (
     <Muncul className={`rounded-xl border border-garis bg-white p-4 sm:p-5 ${className}`}>
-      <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
-        <div>
-          <h2 className="text-base font-semibold">{judul}</h2>
-          {keterangan && <p className="text-sm text-redup">{keterangan}</p>}
+      {berkepala && (
+        <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
+          <div>
+            {judul && <h2 className="text-base font-semibold">{judul}</h2>}
+            {keterangan && <p className="text-sm text-redup">{keterangan}</p>}
+          </div>
+          {kanan}
         </div>
-        {kanan}
-      </div>
+      )}
       {children}
     </Muncul>
   );
